@@ -34,18 +34,17 @@ data class SuperHero(override val id: UUID, override val name: String, override 
 data class SuperHeroBattle(val superhero: String, val villain: String, val date: LocalDateTime)
 
 class KtormStrategy : BenchmarkStrategy {
-    private var database: Database? = null
+    private var cachedDatabase: Pair<Connection, Database>? = null
     private lateinit var superHeroes: SuperheroesTable
     private lateinit var villains: VillainsTable
     private lateinit var battles: Battles
 
-    private fun getDatabase(connection: Connection) =
-        // similar hack to Hibernate so we can re-use the connection
-        database ?: run {
-            val dbType = connection.getDbFlavour()
-            superHeroes = SuperheroesTable(dbType)
-            villains = VillainsTable(dbType)
-            battles = Battles(dbType)
+    private fun getDatabase(connection: Connection): Database {
+        val cached = cachedDatabase
+        if (cached != null && cached.first === connection) return cached.second
+
+        val dbType = connection.getDbFlavour()
+        val database =
             Database.connect(
                 dialect =
                     when (dbType) {
@@ -55,12 +54,16 @@ class KtormStrategy : BenchmarkStrategy {
                     },
             ) {
                 object : Connection by connection {
-                    override fun close() {
-                        // Override the close function and do nothing, keep the connection open.
-                    }
+                    // The benchmark fixture owns the physical connection.
+                    override fun close() = Unit
                 }
             }
-        }
+        superHeroes = SuperheroesTable(dbType)
+        villains = VillainsTable(dbType)
+        battles = Battles(dbType)
+        cachedDatabase = connection to database
+        return database
+    }
 
     class CustomUUIDSqlType(
         private val dbType: DbFlavour,
@@ -170,7 +173,7 @@ class KtormStrategy : BenchmarkStrategy {
         .from(superHeroes)
         .innerJoin(battles, on = superHeroes.id eq battles.superHeroId)
         .innerJoin(villains, on = battles.villainId eq villains.id)
-        .select()
+        .select(superHeroes.name, villains.name, battles.battleDate)
         .where { superHeroes.id eq heroId }
         .map {
             SuperHeroBattle(

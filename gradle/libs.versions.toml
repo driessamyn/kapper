@@ -25,6 +25,7 @@ hibernate-version = "7.1.5.Final"
 hibernate-validator-version = "9.1.5.Final"
 hikari = "7.1.0"
 ktorm = "4.1.1"
+exposed = "1.6.1"
 
 [libraries]
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
@@ -59,6 +60,8 @@ test-containers-cockroachdb = { module = "org.testcontainers:cockroachdb", versi
 test-containers-yugabytedb = { module = "org.testcontainers:yugabytedb", version.ref = "test-containers" }
 
 # Example dependencies
+exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }
+exposed-java-time = { module = "org.jetbrains.exposed:exposed-java-time", version.ref = "exposed" }
 hibernate-community-dialects = { module = "org.hibernate.orm:hibernate-community-dialects", version = "7.3.0.Final" }
 hibernate-core = { module = "org.hibernate.orm:hibernate-core", version = "7.4.15.Final" }
 hibernate-validator = { module = "org.hibernate.validator:hibernate-validator", version.ref = "hibernate-validator-version" }
