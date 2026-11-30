@@ -63,6 +63,26 @@ class KapperImplQueryTest {
 
     data class TestEntity(val id: Int, val name: String)
 
+    data class ProjectedEntity(val id: Int, val note: String? = "default")
+
+    @Test
+    fun `automatic mapping uses the current projection and distinguishes null from defaults`() {
+        val note = Field(1, JDBCType.VARCHAR, "VARCHAR", DbFlavour.UNKNOWN)
+        val id = Field(2, JDBCType.INTEGER, "INTEGER", DbFlavour.UNKNOWN)
+        every { mockResultSet.extractFields(any()) } returns
+            linkedMapOf("note" to note, "I_D" to id) andThen
+            mapOf("id" to id.copy(columnIndex = 1))
+        every { mockResultSet.next() } returnsMany listOf(true, true, false, true, false)
+        every { mockResultSet.getInt(2) } returns 1 andThen 2
+        every { mockResultSet.getString(1) } returns null andThen "second"
+        every { mockResultSet.getInt(1) } returns 3
+
+        kapper.query(ProjectedEntity::class.java, mockConnection, mockSqlTemplate, emptyMap()) shouldBe
+            listOf(ProjectedEntity(1, null), ProjectedEntity(2, "second"))
+        kapper.query(ProjectedEntity::class.java, mockConnection, mockSqlTemplate, emptyMap()) shouldBe
+            listOf(ProjectedEntity(3))
+    }
+
     @Test
     fun `query executes query`() {
         every { mockResultSet.next() } returns true andThen true andThen false

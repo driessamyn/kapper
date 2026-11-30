@@ -2,17 +2,22 @@ package net.samyn.kapper.benchmark.mapper
 
 import net.samyn.kapper.DbFlavour
 import net.samyn.kapper.Field
+import net.samyn.kapper.Mapper
 import net.samyn.kapper.benchmark.ComplexRecord
 import net.samyn.kapper.internal.automapper.KotlinDataClassMapper
 import net.samyn.kapper.internal.automapper.RecordMapper
+import net.samyn.kapper.internal.automapper.asRowMapper
+import net.samyn.kapper.internal.automapper.forEachMappedRow
 import java.sql.JDBCType
 import java.util.UUID
 
 abstract class AbstractComplexMapperBenchmark<T : Any>(
     override val numberOfResults: Int,
-    private val mapper: net.samyn.kapper.Mapper<T>,
+    mapper: Mapper<T>,
     private val nullableColumns: Set<Int> = setOf(2, 4, 6, 8, 10),
 ) : MapperBenchmark {
+    private val rowMapper = asRowMapper(mapper)
+
     private val fields: Map<String, Field> =
         (1..25).associate { i ->
             val name = "field$i"
@@ -34,13 +39,14 @@ abstract class AbstractComplexMapperBenchmark<T : Any>(
         }
 
     override fun map(): List<Any> =
-        ResultSetStub(
-            numberOfResults,
-            nullableColumns = nullableColumns,
-            uuidColumns = fields.filter { it.value.typeName == "uuid" }.map { it.value.columnIndex }.toSet(),
-        ).use { rs ->
-            generateSequence { if (rs.next()) mapper.createInstance(rs, fields) else null }
-                .toList()
+        buildList {
+            ResultSetStub(
+                numberOfResults,
+                nullableColumns = nullableColumns,
+                uuidColumns = fields.filter { it.value.typeName == "uuid" }.map { it.value.columnIndex }.toSet(),
+            ).use { rs ->
+                rs.forEachMappedRow(fields, rowMapper) { add(it) }
+            }
         }
 }
 

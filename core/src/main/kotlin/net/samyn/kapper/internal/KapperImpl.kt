@@ -7,6 +7,7 @@ import net.samyn.kapper.Field
 import net.samyn.kapper.Kapper
 import net.samyn.kapper.KapperQueryException
 import net.samyn.kapper.KapperResultException
+import net.samyn.kapper.internal.automapper.forEachMappedRow
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.sql.Connection
@@ -35,9 +36,7 @@ internal class KapperImpl(
             connection.executeQuery(queryFactory(sql), args, dbFlavour = dbFlavour).use { rs ->
                 try {
                     val fields = rs.extractFields(dbFlavour)
-                    while (rs.next()) {
-                        add(mapper(rs, fields))
-                    }
+                    rs.forEachMappedRow(fields, mapper) { add(it) }
                 } catch (e: SQLException) {
                     "Failed to execute query: $sql".also {
                         logger.warn(it, e)
@@ -125,9 +124,7 @@ internal class KapperImpl(
             connection.executeQuery(queryFactory(sql), args, dbFlavour = dbFlavour).use { rs ->
                 try {
                     val fields = rs.extractFields(dbFlavour)
-                    while (rs.next()) {
-                        add(mapper(rs, fields))
-                    }
+                    rs.forEachMappedRow(fields, mapper) { add(it) }
                 } catch (e: SQLException) {
                     "Failed to execute statement: $sql".also {
                         logger.warn(it, e)
@@ -157,9 +154,7 @@ internal class KapperImpl(
                     stmt.executeQuery().use { rs ->
                         try {
                             val fields = rs.extractFields(dbFlavour)
-                            while (rs.next()) {
-                                add(mapper(rs, fields))
-                            }
+                            rs.forEachMappedRow(fields, mapper) { add(it) }
                         } catch (e: SQLException) {
                             "Failed to execute statement: $sql".also {
                                 logger.warn(it, e)

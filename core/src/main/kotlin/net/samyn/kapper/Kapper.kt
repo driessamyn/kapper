@@ -1,6 +1,7 @@
 package net.samyn.kapper
 
 import net.samyn.kapper.internal.KapperImpl
+import net.samyn.kapper.internal.automapper.asRowMapper
 import net.samyn.kapper.internal.logger
 import java.sql.Connection
 import java.sql.ResultSet
@@ -60,7 +61,7 @@ interface Kapper {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return query(clazz, connection, sql, mapper::createInstance, args.toMap())
+        return query(clazz, connection, sql, asRowMapper(mapper), args.toMap())
     }
 
     /**
@@ -196,7 +197,7 @@ interface Kapper {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return executeReturning(clazz, connection, sql, mapper::createInstance, args)
+        return executeReturning(clazz, connection, sql, asRowMapper(mapper), args)
     }
 
     /**
@@ -247,7 +248,7 @@ interface Kapper {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating auto-mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return executeReturning(clazz, connection, sql, mapper::createInstance, obj, args)
+        return executeReturning(clazz, connection, sql, asRowMapper(mapper), obj, args)
     }
 
     /**
