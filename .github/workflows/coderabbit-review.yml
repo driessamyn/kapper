@@ -1,0 +1,117 @@
+name: CodeRabbit Review
+on:
+  check_run:
+    types: [completed]
+  pull_request_target:
+    types: [ready_for_review]
+  schedule:
+    # GitHub Actions has no event for resolving a review thread.
+    - cron: '17,47 * * * *'
+
+jobs:
+  select-pull-requests:
+    if: >-
+      github.event_name != 'check_run' ||
+      (github.event.check_run.app.slug == 'cubic-dev-ai' &&
+      github.event.check_run.name == 'cubic · AI code reviewer' &&
+      github.event.check_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.select.outputs.numbers }}
+    steps:
+      - name: Select pull requests to recheck
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_URL: ${{ github.event.check_run.details_url }}
+          EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            check_run)
+              # Cubic links directly to the reviewed PR, including for fork PRs.
+              pr_prefix="https://www.cubic.dev/pr/$GITHUB_REPOSITORY/pull/"
+              pr_number=${CHECK_URL#"$pr_prefix"}
+              numbers='[]'
+              if [[ "$pr_number" =~ ^[1-9][0-9]*$ ]]; then
+                numbers="[$pr_number]"
+              fi
+              ;;
+            pull_request_target) numbers="[$EVENT_PR_NUMBER]" ;;
+            schedule)
+              numbers=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" |
+                jq -cs '[.[][] | select(.draft == false) | .number]')
+              ;;
+          esac
+          echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: select-pull-requests
+    if: needs.select-pull-requests.outputs.numbers != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pr-number: ${{ fromJSON(needs.select-pull-requests.outputs.numbers) }}
+    concurrency:
+      group: coderabbit-review-${{ matrix.pr-number }}
+    steps:
+      - name: Request CodeRabbit review after a clean Cubic check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr-number }}
+        shell: bash
+        run: |
+          pr_endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          pr=$(gh api "$pr_endpoint")
+          ready_filter='.state == "open" and .draft == false'
+          jq -e "$ready_filter" <<< "$pr" > /dev/null || exit 0
+          reviewed_sha=$(jq -r '.head.sha' <<< "$pr")
+
+          cubic_url="https://www.cubic.dev/pr/$GITHUB_REPOSITORY/pull/$PR_NUMBER"
+          check=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/commits/$reviewed_sha/check-runs" \
+            -f check_name='cubic · AI code reviewer' -f filter=all -F per_page=100 |
+            jq -cs --arg url "$cubic_url" --arg sha "$reviewed_sha" '
+              [.[] | .check_runs[] | select(.app.slug == "cubic-dev-ai" and
+                .details_url == $url and .head_sha == $sha)] | max_by(.id)')
+          # Cubic uses different summaries for full and incremental reviews.
+          if ! jq -e '.status == "completed" and .conclusion == "success" and (.output.summary // "" | test(
+            "^AI review completed with [1-9][0-9]* reviews?\\. (No|0) issues found (in|across) [1-9][0-9]* files?( \\(changes from recent commits\\))?\\.[[:space:]]*$"
+          ))' <<< "$check" > /dev/null; then
+            exit 0
+          fi
+
+          # A clean incremental review can leave findings from earlier pushes open.
+          pr_id=$(jq -r '.node_id' <<< "$pr")
+          unresolved=$(gh api graphql --paginate -F id="$pr_id" -f query='
+            query($id: ID!, $endCursor: String) {
+              node(id: $id) {
+                ... on PullRequest {
+                  reviewThreads(first: 100, after: $endCursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      isResolved
+                      comments(first: 1) { nodes { author { login } } }
+                    }
+                  }
+                }
+              }
+            }' --jq '.data.node.reviewThreads.nodes[] | select(.isResolved == false) |
+              .comments.nodes[0].author.login | select(. == "cubic-dev-ai" or . == "cubic-dev-ai[bot]")')
+          [[ -z "$unresolved" ]] || exit 0
+
+          marker="<!-- CodeRabbit review requested for $reviewed_sha after Cubic -->"
+          body=$(printf '@coderabbitai review\n\n%s' "$marker")
+          comments_endpoint="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          previous_request=$(gh api --paginate "$comments_endpoint?per_page=100" |
+            jq -r --arg body "$body" '.[] | select(.user.login == "github-actions[bot]" and .body == $body) | .id')
+          [[ -z "$previous_request" ]] || exit 0
+
+          current_pr=$(gh api "$pr_endpoint")
+          jq -e --arg sha "$reviewed_sha" "$ready_filter and .head.sha == \$sha" <<< "$current_pr" > /dev/null || exit 0
+          gh api --method POST "$comments_endpoint" -f body="$body" --silent
