@@ -1,0 +1,11 @@
+[
+  {
+    "name": "net.samyn.kapper.nativeimage.NativeImageSmokeRow",
+    "allDeclaredConstructors": true
+  },
+  {
+    "name": "net.samyn.kapper.nativeimage.NativeImageSmokeRecord",
+    "allRecordComponents": true,
+    "allDeclaredConstructors": true
+  }
+]

@@ -97,6 +97,28 @@ For production use, consider using a connection pool like [HikariCP](https://git
 implementation("com.zaxxer:HikariCP:5.0.1")
 ```
 
+## GraalVM Native Image
+
+Kapper includes reflection metadata in its core JAR as a stopgap for Native Image builds.
+Auto-mapping uses reflection on the data classes and Java records your application supplies.
+Add those classes to your application's `META-INF/native-image/<group>/<artifact>/reflect-config.json`.
+Register the declared constructors for Kotlin data classes to include the synthetic constructor Kotlin
+uses for default values. For Java records, register the record components and canonical constructor.
+For example, a data class named `com.example.User` needs this entry.
+
+```json
+[
+  {
+    "name": "com.example.User",
+    "allDeclaredConstructors": true
+  }
+]
+```
+
+Use a JDBC driver that supports Native Image and follow its configuration instructions. To collect
+metadata for your application's model types, run representative queries with the GraalVM tracing
+agent. [GraalVM tracing agent documentation](https://www.graalvm.org/jdk21/reference-manual/native-image/metadata/AutomaticMetadataCollection/)
+
 ## Next Steps
 
 Now that Kapper is installed, continue with the [Quick Start Guide](./quick-start.md) to see it in action.

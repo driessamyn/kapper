@@ -1,0 +1,7 @@
+{
+  "resources": {
+    "includes": [
+      { "pattern": "kotlin/.*\\.kotlin_builtins" }
+    ]
+  }
+}
