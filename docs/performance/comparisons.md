@@ -1,6 +1,16 @@
 # Performance Comparisons
 
-Detailed performance analysis comparing Kapper with other popular JVM database libraries using real benchmark data.
+The published measurements below compare Kapper 1.6.1, JDBC, Hibernate and Ktorm. The current benchmark suite also includes JetBrains Exposed's JDBC DSL on SQLite and PostgreSQL. For an API and design comparison, see [Comparing Database Access Libraries](../guide/framework-comparisons.md).
+
+## Run the Exposed Comparison
+
+From the repository root, run the suite against in-memory SQLite:
+
+```sh
+./benchmark/run.sh -d SQLITE -l JDBC,KAPPER,HIBERNATE,KTORM,EXPOSED
+```
+
+Use `-d POSTGRESQL` for PostgreSQL with Docker. The suite reuses a JDBC connection and runs each Exposed operation in a transaction. The current write benchmarks include commits, and the Ktorm strategy reuses its database wrapper across operations. Compare all libraries within the same run to account for these changes and the measurement environment.
 
 ## Benchmark Overview
 
@@ -12,14 +22,14 @@ Our benchmarks test realistic database operations using JMH (Java Microbenchmark
 - **updateSingleRow** - Single record update
 - **simpleJoin** - Basic JOIN query with mapping
 
-## Libraries Tested
+## Libraries in the Published Results
 
-| Library       | Version | Type       | Notes                     |
-|---------------|---------|------------|---------------------------|
-| **Kapper**    | 1.6.1   | Micro ORM  | SQL-first mapping library |
-| **Hibernate** | Latest  | Full ORM   | Traditional Java ORM      |
-| **Ktorm**     | Latest  | Kotlin DSL | Type-safe query DSL       |
-| **JDBC**      | -       | Direct API | Raw database access       |
+| Library       | Type       | Benchmark strategy              |
+|---------------|------------|---------------------------------|
+| **Kapper**    | Micro ORM  | SQL with row mapping            |
+| **Hibernate** | Full ORM   | Stateful session                |
+| **Ktorm**     | Kotlin DSL | Typed SQL DSL with row mapping  |
+| **JDBC**      | Direct API | SQL and manual result mapping   |
 
 ## Test Environment
 
@@ -30,6 +40,8 @@ Our benchmarks test realistic database operations using JMH (Java Microbenchmark
 - **Dataset**: 1000-row tables with realistic data structures
 
 ## SQLite Performance (Embedded Database)
+
+The Ktorm strategy in the Kapper 1.6.1 suite created its database wrapper for each operation, so those timings include setup work. [Ktorm strategy at Kapper 1.6.1](https://github.com/driessamyn/kapper/blob/1.6.1/benchmark/src/main/kotlin/net/samyn/kapper/benchmark/ktorm/KtormStrategy.kt)
 
 ### Find Operations Performance
 
@@ -58,7 +70,7 @@ Our benchmarks test realistic database operations using JMH (Java Microbenchmark
 ### Performance Trade-offs
 
 **JDBC vs Kapper**:
-- **JDBC Advantages**: Raw performance, no mapping overhead
+- **JDBC Advantages**: Direct statement execution and manual row mapping
 - **Kapper Advantages**: Type safety, automatic mapping, cleaner code
 - **Trade-off**: 10-70% performance cost for significant development productivity
 
@@ -70,7 +82,6 @@ Our benchmarks test realistic database operations using JMH (Java Microbenchmark
 **Kapper vs Kotlin DSLs (Ktorm)**:
 - **Kapper Advantages**: 36-1970% faster, direct SQL control
 - **DSL Advantages**: Type-safe query building, fluent API
-- **Trade-off**: Kapper's SQL-first approach wins on performance
 
 ## Kapper Mapping Strategy Comparison
 

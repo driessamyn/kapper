@@ -69,7 +69,8 @@ export default defineConfig({
           items: [
             { text: 'Introduction', link: '/guide/' },
             { text: 'Installation', link: '/guide/installation' },
-            { text: 'Quick Start', link: '/guide/quick-start' }
+            { text: 'Quick Start', link: '/guide/quick-start' },
+            { text: 'Framework Comparisons', link: '/guide/framework-comparisons' }
           ]
         },
         {
@@ -127,6 +128,7 @@ export default defineConfig({
         {
           text: 'Use Cases',
           items: [
+            { text: 'Framework Comparisons', link: '/guide/framework-comparisons' },
             { text: 'vs Hibernate', link: '/examples/comparisons/hibernate' },
             { text: 'vs Ktorm', link: '/examples/comparisons/ktorm' },
             { text: 'Migration Guide', link: '/examples/migration' }

@@ -6,14 +6,18 @@ import net.samyn.kapper.Mapper
 import net.samyn.kapper.benchmark.SimpleRecord
 import net.samyn.kapper.internal.automapper.KotlinDataClassMapper
 import net.samyn.kapper.internal.automapper.RecordMapper
+import net.samyn.kapper.internal.automapper.asRowMapper
+import net.samyn.kapper.internal.automapper.forEachMappedRow
 import java.sql.JDBCType
 import java.sql.ResultSet
 import java.util.UUID
 
 abstract class AbstractSimpleMapperBenchmark<T : Any>(
     override val numberOfResults: Int,
-    private val mapper: Mapper<T>,
+    mapper: Mapper<T>,
 ) : MapperBenchmark {
+    private val rowMapper = asRowMapper(mapper)
+
     private val fields: Map<String, Field> =
         mapOf(
             "id" to Field(1, JDBCType.OTHER, "UUID", DbFlavour.UNKNOWN),
@@ -23,9 +27,10 @@ abstract class AbstractSimpleMapperBenchmark<T : Any>(
         )
 
     override fun map(): List<Any> =
-        ResultSetStub(numberOfResults, uuidColumns = setOf(1)).use { rs ->
-            generateSequence { if (rs.next()) mapper.createInstance(rs, fields) else null }
-                .toList()
+        buildList {
+            ResultSetStub(numberOfResults, uuidColumns = setOf(1)).use { rs ->
+                rs.forEachMappedRow(fields, rowMapper) { add(it) }
+            }
         }
 }
 

@@ -49,6 +49,12 @@ private fun KType.listElementClass(): KClass<*>? {
     return elementType.classifier as? KClass<*>
 }
 
+private data class ColumnBinding<T : Any>(
+    val valueIndex: Int,
+    val property: PropertyData<T>,
+    val context: ColumnContext,
+)
+
 private val reflectionCache = ConcurrentHashMap<Class<*>, ReflectionData<Any>>()
 
 /**
@@ -57,8 +63,8 @@ private val reflectionCache = ConcurrentHashMap<Class<*>, ReflectionData<Any>>()
 class KotlinDataClassMapper<T : Any>(
     private val clazz: Class<T>,
     private val typesConverter: AutoConverter = autoConverter,
-    private val fieldsConverter: FieldsConverter = FieldsConverter(),
-) : Mapper<T> {
+    private val sqlConverter: SQLTypesConverter = sqlTypesConverter,
+) : Mapper<T>, (ResultSet, Map<String, Field>) -> T {
     // Cast needed due to type erasure
     @Suppress("UNCHECKED_CAST")
     private val reflectionData: ReflectionData<T> =
@@ -79,35 +85,57 @@ class KotlinDataClassMapper<T : Any>(
             ReflectionData(constructor, properties)
         } as ReflectionData<T>
 
-    private fun createInstance(
-        columns: List<ColumnValue>,
-        fields: Map<String, Field>,
-    ): T {
-        val args = mutableMapOf<KParameter, Any?>()
+    fun bind(fields: Map<String, Field>): (ResultSet) -> T {
+        val columns = fields.entries.toList()
+        val columnsByName = columns.withIndex().associate { (index, entry) -> entry.key.normalisedColumnName() to index }
         val missing = mutableListOf<String>()
-        val normalisedColumns = columns.associateBy { it.name.normalisedColumnName() }
-        for ((name, prop) in reflectionData.properties) {
-            val column = normalisedColumns[name]
-            if (column == null) {
-                if (!prop.isOptional) missing.add(name)
-                continue
-            }
-            val value = column.value
-            args[prop.kProp] =
-                when {
-                    value == null -> null
-                    // List<Long> from an INT8[] column must be coerced to List<Int> when the
-                    // target property is List<Int> (erasure means List.isInstance() passes).
-                    prop.listElementType != null && value is List<*> -> coerceListElements(value, prop.listElementType)
-                    !prop.javaType.isInstance(value) ->
-                        typesConverter.convert(value, prop.type.java, ColumnContext(column.name, fields[column.name]))
-                    else -> value
+        val bindings =
+            reflectionData.properties.mapNotNull { (name, property) ->
+                val index = columnsByName[name]
+                if (index == null) {
+                    if (!property.isOptional) missing.add(name)
+                    null
+                } else {
+                    val (label, field) = columns[index]
+                    ColumnBinding(index, property, ColumnContext(label, field))
                 }
+            }
+
+        val allParametersBound = bindings.size == reflectionData.constructor.parameters.size
+        return { resultSet ->
+            val values = Array(columns.size) { sqlConverter.convert(columns[it].value, resultSet) }
+            if (allParametersBound) {
+                val args =
+                    Array(bindings.size) {
+                        val binding = bindings[it]
+                        convert(values[binding.valueIndex], binding)
+                    }
+                reflectionData.constructor.call(*args)
+            } else {
+                val args = mutableMapOf<KParameter, Any?>()
+                for (binding in bindings) {
+                    args[binding.property.kProp] = convert(values[binding.valueIndex], binding)
+                }
+                if (missing.isNotEmpty()) {
+                    throw KapperMappingException(mappingFailureMessage(missing, fields))
+                }
+                reflectionData.constructor.callBy(args)
+            }
         }
-        if (missing.isNotEmpty()) {
-            throw KapperMappingException(mappingFailureMessage(missing, fields))
+    }
+
+    private fun convert(
+        value: Any?,
+        binding: ColumnBinding<T>,
+    ): Any? {
+        val property = binding.property
+        return when {
+            value == null -> null
+            // List element types must be checked separately because of type erasure.
+            property.listElementType != null && value is List<*> -> coerceListElements(value, property.listElementType)
+            !property.javaType.isInstance(value) -> typesConverter.convert(value, property.type.java, binding.context)
+            else -> value
         }
-        return reflectionData.constructor.callBy(args)
     }
 
     private fun coerceListElements(
@@ -142,10 +170,10 @@ class KotlinDataClassMapper<T : Any>(
     override fun createInstance(
         resultSet: ResultSet,
         fields: Map<String, Field>,
-    ): T {
-        return createInstance(
-            fieldsConverter.convert(resultSet, fields),
-            fields,
-        )
-    }
+    ): T = bind(fields)(resultSet)
+
+    override fun invoke(
+        resultSet: ResultSet,
+        fields: Map<String, Field>,
+    ): T = createInstance(resultSet, fields)
 }

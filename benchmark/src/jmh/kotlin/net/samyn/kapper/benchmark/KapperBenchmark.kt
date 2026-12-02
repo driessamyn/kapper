@@ -1,5 +1,6 @@
 package net.samyn.kapper.benchmark
 
+import net.samyn.kapper.benchmark.exposed.ExposedStrategy
 import net.samyn.kapper.benchmark.hibernate.HibernateStrategy
 import net.samyn.kapper.benchmark.jdbc.JDBCStrategy
 import net.samyn.kapper.benchmark.kapper.KapperNoAutomapStrategy
@@ -28,7 +29,7 @@ open class KapperBenchmark {
         @Param("SQLITE", "POSTGRESQL")
         private lateinit var databaseType: String
 
-        @Param("JDBC", "KAPPER", "KAPPER-RECORD", "KAPPER-NO-AUTOMAP", "HIBERNATE", "HIBERNATE-RECORD", "KTORM")
+        @Param("JDBC", "KAPPER", "KAPPER-RECORD", "KAPPER-NO-AUTOMAP", "HIBERNATE", "KTORM", "EXPOSED")
         private lateinit var library: String
 
         @Param("10_000")
@@ -53,16 +54,19 @@ open class KapperBenchmark {
                     "KAPPER-RECORD" -> KapperRecordStrategy()
                     "KAPPER-NO-AUTOMAP" -> KapperNoAutomapStrategy()
                     "HIBERNATE" -> HibernateStrategy()
-//                    "HIBERNATE-RECORD" -> HibernateRecordStrategy()
-                    "HIBERNATE-RECORD" -> throw NotImplementedError("Hibernate doesn't properly support records yet")
                     "KTORM" -> KtormStrategy()
+                    "EXPOSED" -> ExposedStrategy(databaseConfig.cachedConnection)
                     else -> throw IllegalArgumentException("Unknown ORM type: $library")
                 }
         }
 
         @TearDown
         fun tearDown() {
-            databaseConfig.close()
+            try {
+                (benchmarkStrategy as? AutoCloseable)?.close()
+            } finally {
+                databaseConfig.close()
+            }
         }
     }
 

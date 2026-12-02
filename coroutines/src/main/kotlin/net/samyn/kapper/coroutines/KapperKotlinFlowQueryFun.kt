@@ -7,6 +7,8 @@ import net.samyn.kapper.Field
 import net.samyn.kapper.Kapper
 import net.samyn.kapper.KapperQueryException
 import net.samyn.kapper.internal.Query
+import net.samyn.kapper.internal.automapper.asRowMapper
+import net.samyn.kapper.internal.automapper.forEachMappedRow
 import net.samyn.kapper.internal.executeQuery
 import net.samyn.kapper.internal.extractFields
 import net.samyn.kapper.internal.getDbFlavour
@@ -47,7 +49,7 @@ inline fun <reified T : Any> Connection.queryAsFlow(
 ): Flow<T> =
     queryAsFlow(
         sql,
-        Kapper.mapperRegistry.get(T::class.java)::createInstance,
+        asRowMapper(Kapper.mapperRegistry.get(T::class.java)),
         *args,
     )
 
@@ -103,9 +105,7 @@ fun <T : Any> queryFlow(
         connection.executeQuery(query, args, fetchSize).use { rs ->
             val fields = rs.extractFields(connection.getDbFlavour())
             try {
-                while (rs.next()) {
-                    emit(mapper(rs, fields))
-                }
+                rs.forEachMappedRow(fields, mapper) { emit(it) }
             } catch (e: CancellationException) {
                 logger.info("Query results processing cancelled: ${e.message}")
                 throw e

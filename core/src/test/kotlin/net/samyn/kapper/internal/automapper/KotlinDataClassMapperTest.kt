@@ -23,7 +23,16 @@ import java.util.UUID
 class KotlinDataClassMapperTest {
     private val autoTypesConverterMock = mockk<AutoConverter>(relaxed = true)
     private val resultSet = mockk<ResultSet>(relaxed = true)
-    private val fieldsConverterMock = mockk<FieldsConverter>(relaxed = true)
+    private val sqlConverter = mockk<SQLTypesConverter>()
+
+    private fun givenValues(
+        fields: Map<String, Field>,
+        vararg columns: ColumnValue,
+    ) {
+        for (column in columns) {
+            every { sqlConverter.convert(fields.getValue(column.name), resultSet) } returns column.value
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = ["email", "EMAIL", "eMail", "e-mail", "e_mail"])
@@ -36,14 +45,14 @@ class KotlinDataClassMapperTest {
                 emailParam to Field(3, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "age" to Field(4, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", batman.id),
-                ColumnValue("name", batman.name),
-                ColumnValue(emailParam, batman.email),
-                ColumnValue("age", batman.age),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", batman.id),
+            ColumnValue("name", batman.name),
+            ColumnValue(emailParam, batman.email),
+            ColumnValue("age", batman.age),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val instance = kotlinDataClassMapper.createInstance(resultSet, fields)
         instance.shouldBe(batman)
     }
@@ -56,12 +65,12 @@ class KotlinDataClassMapperTest {
                 "id" to Field(1, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", batman.id),
-                ColumnValue("name", batman.name),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", batman.id),
+            ColumnValue("name", batman.name),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val instance = kotlinDataClassMapper.createInstance(resultSet, fields)
         instance.shouldBe(SuperHero(batman.id, "Batman", null, null))
     }
@@ -74,13 +83,13 @@ class KotlinDataClassMapperTest {
                 "email" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "age" to Field(3, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("name", "Batman"),
-                ColumnValue("email", "batman@dc.com"),
-                ColumnValue("age", 85),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("name", "Batman"),
+            ColumnValue("email", "batman@dc.com"),
+            ColumnValue("age", 85),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val ex =
             shouldThrow<KapperMappingException> {
                 kotlinDataClassMapper.createInstance(resultSet, fields)
@@ -95,12 +104,12 @@ class KotlinDataClassMapperTest {
                 "name" to Field(1, JDBCType.VARCHAR, "VARCHAR", DbFlavour.UNKNOWN),
                 "email" to Field(2, JDBCType.VARCHAR, "VARCHAR", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("name", "Batman"),
-                ColumnValue("email", "batman@dc.com"),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("name", "Batman"),
+            ColumnValue("email", "batman@dc.com"),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val ex =
             shouldThrow<KapperMappingException> {
                 kotlinDataClassMapper.createInstance(resultSet, fields)
@@ -120,12 +129,12 @@ class KotlinDataClassMapperTest {
                 "id" to Field(1, JDBCType.VARCHAR, "VARCHAR", DbFlavour.UNKNOWN),
                 "name" to Field(2, JDBCType.VARCHAR, "VARCHAR", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", "not-a-uuid"),
-                ColumnValue("name", "Batman"),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", "not-a-uuid"),
+            ColumnValue("name", "Batman"),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoConverter, sqlConverter)
         val ex =
             shouldThrow<KapperParseException> {
                 kotlinDataClassMapper.createInstance(resultSet, fields)
@@ -142,12 +151,12 @@ class KotlinDataClassMapperTest {
                 "id" to Field(1, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", UUID.randomUUID()),
-                ColumnValue("name", 123),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", UUID.randomUUID()),
+            ColumnValue("name", 123),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         kotlinDataClassMapper.createInstance(resultSet, fields)
         verify { autoTypesConverterMock.convert(123, String::class.java) }
     }
@@ -161,13 +170,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "email" to Field(3, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", batman.id),
-                ColumnValue("name", batman.name),
-                ColumnValue("email", null),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", batman.id),
+            ColumnValue("name", batman.name),
+            ColumnValue("email", null),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val instance = kotlinDataClassMapper.createInstance(resultSet, fields)
         instance.shouldBe(SuperHero(batman.id, "Batman", null, null))
     }
@@ -180,7 +189,7 @@ class KotlinDataClassMapperTest {
     @Test
     fun `should throw when no primary constructor`() {
         shouldThrow<KapperMappingException> {
-            KotlinDataClassMapper(NoPrimaryConstructor::class.java, autoTypesConverterMock, fieldsConverterMock)
+            KotlinDataClassMapper(NoPrimaryConstructor::class.java, autoTypesConverterMock, sqlConverter)
         }
     }
 
@@ -194,14 +203,14 @@ class KotlinDataClassMapperTest {
                 "email" to Field(3, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "extra" to Field(4, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", batman.id),
-                ColumnValue("name", batman.name),
-                ColumnValue("email", batman.email),
-                ColumnValue("extra", 1234),
-            )
-        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", batman.id),
+            ColumnValue("name", batman.name),
+            ColumnValue("email", batman.email),
+            ColumnValue("extra", 1234),
+        )
+        val kotlinDataClassMapper = KotlinDataClassMapper(SuperHero::class.java, autoTypesConverterMock, sqlConverter)
         val instance = kotlinDataClassMapper.createInstance(resultSet, fields)
         instance.shouldBe(batman.copy(age = null))
     }
@@ -220,13 +229,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", tags),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", tags),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.tags.shouldBeSameInstanceAs(tags)
     }
@@ -243,13 +252,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "BIGINT[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", tags),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithLongTags::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", tags),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithLongTags::class.java, autoConverter, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithLongTags(id, "Batman", listOf(1, 2, 3)))
     }
@@ -266,13 +275,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", tags),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithMixedNullableTags::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", tags),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithMixedNullableTags::class.java, autoConverter, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithMixedNullableTags(id, "Batman", listOf(null, 1, 2)))
     }
@@ -288,13 +297,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", listOf(1, 2, 3)),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithStarTags::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", listOf(1, 2, 3)),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithStarTags::class.java, autoConverter, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithStarTags(id, "Batman", listOf(1, 2, 3)))
     }
@@ -310,13 +319,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", listOf(1, 2, 3)),
-            )
-        val mapper = KotlinDataClassMapper(GenericHero::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", listOf(1, 2, 3)),
+        )
+        val mapper = KotlinDataClassMapper(GenericHero::class.java, autoConverter, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(GenericHero(id, "Batman", listOf(1, 2, 3)))
     }
@@ -330,14 +339,14 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", "not-a-list"),
-            )
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", "not-a-list"),
+        )
         every { autoTypesConverterMock.convert("not-a-list", List::class.java) } returns emptyList<Int>()
-        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, fieldsConverterMock)
+        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.tags.shouldBe(emptyList<Int>())
         verify { autoTypesConverterMock.convert("not-a-list", List::class.java) }
@@ -355,13 +364,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "BIGINT[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", tags),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithShortTags::class.java, autoConverter, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", tags),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithShortTags::class.java, autoConverter, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithShortTags(id, "Batman", listOf(1.toShort(), 2.toShort(), 3.toShort())))
     }
@@ -376,13 +385,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", tags),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", tags),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithTags::class.java, autoTypesConverterMock, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithTags(id, "Batman", listOf(1, 2, 3)))
         verify(exactly = 0) { autoTypesConverterMock.convert(any(), any()) }
@@ -399,13 +408,13 @@ class KotlinDataClassMapperTest {
                 "name" to Field(2, JDBCType.BIT, "SomeType", DbFlavour.UNKNOWN),
                 "tags" to Field(3, JDBCType.ARRAY, "INTEGER[]", DbFlavour.UNKNOWN),
             )
-        every { fieldsConverterMock.convert(resultSet, fields) } returns
-            listOf(
-                ColumnValue("id", id),
-                ColumnValue("name", "Batman"),
-                ColumnValue("tags", null),
-            )
-        val mapper = KotlinDataClassMapper(HeroWithNullableTags::class.java, autoTypesConverterMock, fieldsConverterMock)
+        givenValues(
+            fields,
+            ColumnValue("id", id),
+            ColumnValue("name", "Batman"),
+            ColumnValue("tags", null),
+        )
+        val mapper = KotlinDataClassMapper(HeroWithNullableTags::class.java, autoTypesConverterMock, sqlConverter)
         val instance = mapper.createInstance(resultSet, fields)
         instance.shouldBe(HeroWithNullableTags(id, "Batman", null))
     }

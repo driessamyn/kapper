@@ -15,7 +15,8 @@ All examples include complete, runnable code that you can use as a starting poin
 - [Basic CRUD with Records](./java/basic-crud.md)
 - [Java Records Support](./java/records.md)
 
-### [Framework Comparisons](./comparisons/hibernate.md)
+### Framework Comparisons
+- [Kapper, JDBC, Exposed, Ktorm and Hibernate](../guide/framework-comparisons.md)
 - [Kapper vs Hibernate](./comparisons/hibernate.md)
 - [Kapper vs Ktorm](./comparisons/ktorm.md)
 

@@ -1,5 +1,6 @@
 package net.samyn.kapper.benchmark.setup
 
+import net.samyn.kapper.withTransaction
 import java.sql.Connection
 import java.util.UUID
 import kotlin.math.min
@@ -44,52 +45,50 @@ fun Connection.createTables() {
 fun Connection.insertTestData(
     nHeroes: Int,
     nVillains: Int,
-) {
-    autoCommit = false
-    val heroStmt =
-        this.prepareStatement(
-            """
-            INSERT INTO super_heroes (id, name, email, age) VALUES
-            (?, ?, ?, ?);
-            """,
-        )
-    (0..nHeroes).forEach {
-        heroStmt.setObject(1, heroId(it))
-        heroStmt.setString(2, "SuperHero$it")
-        heroStmt.setString(3, "hero$it@universe.com")
-        heroStmt.setInt(4, it)
-        heroStmt.addBatch()
+) = withTransaction {
+    prepareStatement(
+        """
+        INSERT INTO super_heroes (id, name, email, age) VALUES
+        (?, ?, ?, ?);
+        """.trimIndent(),
+    ).use { statement ->
+        (0..nHeroes).forEach {
+            statement.setObject(1, heroId(it))
+            statement.setString(2, "SuperHero$it")
+            statement.setString(3, "hero$it@universe.com")
+            statement.setInt(4, it)
+            statement.addBatch()
+        }
+        statement.executeBatch()
     }
-    heroStmt.executeBatch()
-    val villainStmt =
-        this.prepareStatement(
-            """
-            INSERT INTO villains (id, name) VALUES
-            (?, ?);
-            """,
-        )
-    (0..nVillains).forEach {
-        villainStmt.setObject(1, villainId(it))
-        villainStmt.setString(2, "Villain$it")
-        villainStmt.addBatch()
+    prepareStatement(
+        """
+        INSERT INTO villains (id, name) VALUES
+        (?, ?);
+        """.trimIndent(),
+    ).use { statement ->
+        (0..nVillains).forEach {
+            statement.setObject(1, villainId(it))
+            statement.setString(2, "Villain$it")
+            statement.addBatch()
+        }
+        statement.executeBatch()
     }
-    villainStmt.executeBatch()
-    val battleStmt =
-        this.prepareStatement(
-            """
-            INSERT INTO battles (super_hero_id, villain_id, battle_date, updated_ts) VALUES
-            (?, ?, ?, ?);
-            """,
-        )
-    (0..min(nHeroes, nVillains)).forEach {
-        battleStmt.setObject(1, heroId(it))
-        battleStmt.setObject(2, villainId(it))
-        battleStmt.setDate(3, java.sql.Date(it * 1000L * 60 * 60 * 24))
-        battleStmt.setTimestamp(4, java.sql.Timestamp(System.currentTimeMillis()))
-        battleStmt.addBatch()
+    prepareStatement(
+        """
+        INSERT INTO battles (super_hero_id, villain_id, battle_date, updated_ts) VALUES
+        (?, ?, ?, ?);
+        """.trimIndent(),
+    ).use { statement ->
+        (0..min(nHeroes, nVillains)).forEach {
+            statement.setObject(1, heroId(it))
+            statement.setObject(2, villainId(it))
+            statement.setDate(3, java.sql.Date(it * 1000L * 60 * 60 * 24))
+            statement.setTimestamp(4, java.sql.Timestamp(System.currentTimeMillis()))
+            statement.addBatch()
+        }
+        statement.executeBatch()
     }
-    battleStmt.executeBatch()
-    commit()
 }
 
 fun heroId(i: Int): UUID = UUID.nameUUIDFromBytes("1$i".toByteArray())

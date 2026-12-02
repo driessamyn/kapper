@@ -10,6 +10,8 @@ dependencies {
     implementation(libs.slf4j.simple)
 
     // other libraries to benchmark against
+    implementation(libs.exposed.jdbc)
+    implementation(libs.exposed.java.time)
     implementation(libs.hibernate.core)
     implementation(libs.hibernate.community.dialects)
     implementation(libs.ktorm.core)
@@ -27,6 +29,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     integrationTestImplementation(libs.bundles.test)
+    integrationTestRuntimeOnly(libs.postgresql.driver)
     integrationTestRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
