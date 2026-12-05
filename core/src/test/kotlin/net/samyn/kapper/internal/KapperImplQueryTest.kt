@@ -49,10 +49,10 @@ class KapperImplQueryTest {
     }
 
     init {
-        mockkStatic(Connection::executeQuery)
+        mockkStatic(Connection::executeQueryWithRegistry)
         mockkStatic(Connection::getDbFlavour)
         mockkStatic(ResultSet::extractFields)
-        every { mockConnection.executeQuery(any(), any(), any(), any()) } returns mockResultSet
+        every { mockConnection.executeQueryWithRegistry(any(), any(), any(), any(), any()) } returns mockResultSet
         every { mockConnection.getDbFlavour() } returns DbFlavour.UNKNOWN
         every { mockResultSet.extractFields(any()) } returns testFieldMeta
         every { mockMapper.invoke(any(), any()) } returns TestEntity(1, "test")
@@ -95,7 +95,7 @@ class KapperImplQueryTest {
                 mockMapper,
                 args,
             )
-        verify { mockConnection.executeQuery(mockQuery, args, any(), DbFlavour.UNKNOWN) }
+        verify { mockConnection.executeQueryWithRegistry(mockQuery, args, any(), DbFlavour.UNKNOWN, any()) }
     }
 
     @Test
@@ -168,7 +168,7 @@ class KapperImplQueryTest {
                 mockMapper,
                 args,
             )
-        verify { mockConnection.executeQuery(mockQuery, args, any(), DbFlavour.UNKNOWN) }
+        verify { mockConnection.executeQueryWithRegistry(mockQuery, args, any(), DbFlavour.UNKNOWN, any()) }
     }
 
     @Test

@@ -35,7 +35,11 @@ data class Product(
 
 ### Primitive Types
 
-Kapper supports all standard JDBC types:
+The following scalar mappings run against SQLite in integration tests.
+
+<!--@include: ../_generated/type-matrix.md-->
+
+Common constructor targets include the following types.
 
 ```kotlin
 data class DataTypes(
@@ -83,27 +87,11 @@ data class User(
 
 ### Enum Mappings
 
-Enums are automatically mapped from string values:
+Kapper reads enum constant names case-insensitively from text columns and binds enum parameters
+using their declared names. If the value is unknown, the mapping error names the column and lists
+the valid constants.
 
-```kotlin
-enum class UserStatus { ACTIVE, INACTIVE, SUSPENDED }
-
-data class User(
-    val id: Long,
-    val name: String,
-    val status: UserStatus  // Maps from VARCHAR storing "ACTIVE", "INACTIVE", etc.
-)
-
-// Custom enum mapping
-enum class Priority(val value: Int) {
-    LOW(1), MEDIUM(2), HIGH(3);
-    
-    companion object {
-        fun fromValue(value: Int) = values().find { it.value == value }
-            ?: throw IllegalArgumentException("Unknown priority: $value")
-    }
-}
-```
+See the [enum property snippet](snippets.md#enum-property).
 
 ### UUID Support
 
@@ -159,6 +147,95 @@ val users = connection.query<User>(
 - Arrays with null elements are supported for reading and writing, as long as at least one element is non-null
 - Null arrays map to null
 - Other databases (MySQL, SQLite, Oracle, MSSQL) do not support arrays - passing a List parameter will throw KapperUnsupportedOperationException
+
+### Additional types
+
+Kapper maps `BigInteger` through SQL numeric values. Use an exact numeric column with enough
+precision for the values you store. It binds `OffsetDateTime` and `OffsetTime` as JDBC objects
+and reads them from timezone-aware columns through the driver. SQLite uses ISO text for offset
+types. Drivers may normalise offsets for timezone-aware columns.
+
+Store `ZonedDateTime`, `Duration`, `Period`, `Year`, `YearMonth` and `kotlin.time.Instant` as ISO
+text for round-trips. A timezone-aware SQL timestamp can also map to `ZonedDateTime` with the
+offset the driver returns. Kapper supports both `java.util.UUID` and `kotlin.uuid.Uuid`.
+
+Kotlin value classes use their underlying value for binding and mapping. An `Optional<T>` property
+wraps the mapped value and becomes `Optional.empty()` for SQL NULL. An empty optional binds SQL NULL.
+
+### Database-specific types
+
+PostgreSQL `json` and `jsonb` read as strings. To bind a JSON string into a `jsonb` column, cast the
+parameter in SQL, for example `CAST(:preferences AS jsonb)`. The `vector` type reads as `FloatArray`
+or a `List<Float>` property.
+
+See the [jsonb column snippet](snippets.md#jsonb-column).
+
+### Custom converters
+
+Use a `Converter<T>` to convert JDBC values to and from an application type.
+
+```kotlin
+import net.samyn.kapper.Converter
+import net.samyn.kapper.Kapper
+
+data class CustomerCode(val value: String)
+
+val kapper = Kapper.createInstance()
+kapper.converterRegistry.register(CustomerCode::class, object : Converter<CustomerCode> {
+    override fun read(value: Any) = CustomerCode(value.toString())
+    override fun write(value: CustomerCode) = value.value
+})
+```
+
+Use the same `kapper` instance for queries and writes. Register with `Kapper.converterRegistry` to
+use a converter with the `Connection` extensions. Pass `jdbcTypeName` to limit a converter's reads
+to a database type such as a vendor-specific type exposed through `JDBCType.OTHER`. For unhandled
+vendor types, the converter receives the driver's `ResultSet.getObject()` value. Use `unregister`
+or `clear` to remove registrations.
+
+### kotlinx-datetime
+
+Add the optional module when your models use kotlinx-datetime.
+
+```kotlin
+dependencies {
+    implementation("net.samyn:kapper-datetime:%kapper_version%")
+}
+```
+
+Register the converters on the Kapper instance that runs your queries. Use `Kapper.instance`
+for the `Connection` extension functions.
+
+```kotlin
+import net.samyn.kapper.Kapper
+import net.samyn.kapper.datetime.registerKotlinxDateTimeConverters
+
+Kapper.instance.converterRegistry.registerKotlinxDateTimeConverters()
+```
+
+| kotlinx-datetime type | SQL representation |
+|---|---|
+| `LocalDate` | `DATE` or ISO date text |
+| `LocalTime` | `TIME` or ISO time text |
+| `LocalDateTime` | `TIMESTAMP` or ISO date-time text |
+| `DatePeriod` | ISO period text |
+| `YearMonth` | ISO year and month text |
+| `TimeZone` | Zone ID text |
+| `FixedOffsetTimeZone`, `UtcOffset` | UTC offset text |
+
+The local date and time converters bind through Kapper's JDBC temporal bindings. When storing
+these values in text columns, use an explicit SQL cast if your database requires one. Kapper
+supports `kotlin.time.Instant` directly.
+
+## Strict mode
+
+Create a strict instance with `Kapper.createInstance(strict = true)` and call its query and
+execute methods. The `Connection` extensions use the default Kapper instance, which leaves
+strict mode off.
+
+A strict instance rejects unbound named SQL parameters. Automatic data class and record mapping
+also rejects duplicate or unmatched column labels and missing columns that would use a Kotlin
+constructor default. Custom mappers control their own column handling.
 
 ## Advanced Mapping Techniques
 

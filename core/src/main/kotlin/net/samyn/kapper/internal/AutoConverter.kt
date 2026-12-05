@@ -2,7 +2,10 @@
 
 package net.samyn.kapper.internal
 
+import net.samyn.kapper.ConverterRegistry
 import net.samyn.kapper.Field
+import net.samyn.kapper.Kapper
+import net.samyn.kapper.KapperMappingException
 import net.samyn.kapper.KapperParseException
 import net.samyn.kapper.KapperUnsupportedOperationException
 import java.math.BigDecimal
@@ -39,8 +42,16 @@ internal fun AutoConverter.convert(
     target: Class<*>,
     context: ColumnContext?,
 ): Any =
+    withConversionContext(context) {
+        if (this is RegisteredAutoConverter) convertColumn(value, target, context) else convert(value, target)
+    }
+
+internal inline fun <T> withConversionContext(
+    context: ColumnContext?,
+    convert: () -> T,
+): T =
     try {
-        convert(value, target)
+        convert()
     } catch (e: KapperUnsupportedOperationException) {
         throw KapperUnsupportedOperationException(e.message.withColumnContext(context), e)
     } catch (e: KapperParseException) {
@@ -61,8 +72,6 @@ private fun String?.withColumnContext(context: ColumnContext?): String {
     return (this ?: "Conversion failed") + suffix
 }
 
-// register converters
-//   we can/should extend this to allow users to register custom converters.
 private val converters: Map<Class<*>, (Any) -> Any> =
     mapOf(
         UUID::class.java to ::convertUUID,
@@ -134,15 +143,78 @@ private fun Number.toShortChecked(): Short {
     return converted
 }
 
-val autoConverter =
-    AutoConverter { value, target ->
+val autoConverter: AutoConverter
+    get() = RegisteredAutoConverter(Kapper.converterRegistry)
+
+internal fun isScalarType(type: Class<*>): Boolean =
+    type in converters || type in additionalConverters || type.isEnum || type.isAnnotationPresent(JvmInline::class.java) ||
+        type == ByteArray::class.java || type == FloatArray::class.java || type == List::class.java ||
+        type == Byte::class.java || type == Short::class.java ||
+        type == java.lang.Byte::class.java || type == java.lang.Short::class.java
+
+internal class RegisteredAutoConverter(private val registry: ConverterRegistry) : AutoConverter {
+    override fun convert(
+        value: Any,
+        target: Class<*>,
+    ): Any = convertColumn(value, target, null)
+
+    fun reader(
+        target: Class<*>,
+        context: ColumnContext?,
+    ) = registry.reader(target, context?.field?.typeName)
+
+    fun convertColumn(
+        value: Any,
+        target: Class<*>,
+        context: ColumnContext?,
+    ): Any {
+        val raw =
+            when (value) {
+                is VendorValue -> value.value
+                is JdbcArrayValue -> value.elements
+                else -> value
+            }
+        reader(target, context)?.let { return it.read(raw) }
+        if (target.isAnnotationPresent(JvmInline::class.java)) return convertValueClass(value, target.kotlin, context, this)
+        if (value is VendorValue) throw unsupportedJdbcType(context?.field ?: value.field)
+        if (target.isEnum) return convertEnum(raw, target, context)
+        additionalConverters[target]?.let {
+            try {
+                return it(raw)
+            } catch (e: java.time.format.DateTimeParseException) {
+                throw KapperParseException("Cannot parse '$value' to ${target.simpleName}", e)
+            } catch (e: IllegalArgumentException) {
+                throw KapperParseException("Cannot parse '$value' to ${target.simpleName}", e)
+            } catch (e: ArithmeticException) {
+                throw KapperParseException("Cannot parse '$value' to ${target.simpleName}", e)
+            }
+        }
         converters[target]?.let { converter ->
             try {
-                return@AutoConverter converter.invoke(value)
+                return converter(raw)
             } catch (_: KapperUnsupportedOperationException) {
                 // The registered converter does not handle this source type; fall back to the
                 // target-aware conversion below (e.g. a Long element into a Double target).
             }
         }
-        convertToPrimitive(value, target)
+        return convertToPrimitive(raw, target)
     }
+}
+
+private fun convertEnum(
+    value: Any,
+    target: Class<*>,
+    context: ColumnContext?,
+): Any {
+    val name = (if (value is CharArray) value.concatToString() else value.toString()).trimEnd()
+    val constants = target.enumConstants.map { it as Enum<*> }
+    constants.firstOrNull { it.name == name }?.let { return it }
+    val matches = constants.filter { it.name.equals(name, ignoreCase = true) }
+    matches.singleOrNull()?.let { return it }
+
+    val reason = if (matches.isEmpty()) "" else " The name is ambiguous. Use the exact case of the intended constant."
+    throw KapperMappingException(
+        "Cannot map enum value '$name' in column '${context?.label ?: "unknown"}' to ${target.name}.$reason " +
+            "Valid constants: ${constants.joinToString { it.name }}.",
+    )
+}

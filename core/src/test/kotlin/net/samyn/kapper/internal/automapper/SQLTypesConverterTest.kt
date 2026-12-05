@@ -165,7 +165,6 @@ class SQLTypesConverterTest {
                 arguments(named("REF", JDBCType.REF)),
                 arguments(named("REF_CURSOR", JDBCType.REF_CURSOR)),
                 arguments(named("STRUCT", JDBCType.STRUCT)),
-                arguments(named("NULL", JDBCType.NULL)),
             )
     }
 

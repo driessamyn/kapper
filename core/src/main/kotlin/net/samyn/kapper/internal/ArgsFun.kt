@@ -3,9 +3,11 @@
 package net.samyn.kapper.internal
 
 import net.samyn.kapper.Args
+import net.samyn.kapper.ConverterRegistry
 import net.samyn.kapper.DbFlavour
+import net.samyn.kapper.Kapper
 import net.samyn.kapper.KapperParseException
-import net.samyn.kapper.internal.automapper.setParameter
+import net.samyn.kapper.internal.automapper.setJdbcParameter
 import java.sql.PreparedStatement
 
 @PublishedApi
@@ -13,6 +15,13 @@ internal fun Args.setParameters(
     query: Query,
     stmt: PreparedStatement,
     dbFlavour: DbFlavour,
+): () -> Unit = setParametersWithRegistry(query, stmt, dbFlavour, Kapper.converterRegistry)
+
+internal fun Args.setParametersWithRegistry(
+    query: Query,
+    stmt: PreparedStatement,
+    dbFlavour: DbFlavour,
+    registry: ConverterRegistry,
 ): () -> Unit {
     val cleanups = mutableListOf<() -> Unit>()
     try {
@@ -20,8 +29,9 @@ internal fun Args.setParameters(
             val indexes =
                 query.tokens[a.key]
                     ?: throw KapperParseException("Token with name '${a.key}' not found in template")
+            val value = jdbcParameterValue(a.value, registry)
             indexes.forEach { i ->
-                cleanups.add(stmt.setParameter(i, a.value, dbFlavour))
+                cleanups.add(stmt.setJdbcParameter(i, value, dbFlavour))
             }
         }
     } catch (e: Exception) {
@@ -45,6 +55,7 @@ internal fun <T : Any> Map<String, (T) -> Any?>.setParameters(
     stmt: PreparedStatement,
     obj: T,
     dbFlavour: DbFlavour,
+    registry: ConverterRegistry = Kapper.converterRegistry,
 ): () -> Unit {
     val cleanups = mutableListOf<() -> Unit>()
     try {
@@ -52,9 +63,9 @@ internal fun <T : Any> Map<String, (T) -> Any?>.setParameters(
             val indexes =
                 tokens[key]
                     ?: throw KapperParseException("Token with name '$key' not found in template")
-            val value = fn(obj)
+            val value = jdbcParameterValue(fn(obj), registry)
             indexes.forEach { i ->
-                cleanups.add(stmt.setParameter(i, value, dbFlavour))
+                cleanups.add(stmt.setJdbcParameter(i, value, dbFlavour))
             }
         }
     } catch (e: Exception) {

@@ -15,7 +15,7 @@ inline fun <T : Any> ResultSet.forEachMappedRow(
     consume: (T) -> Unit,
 ) {
     if (!next()) return
-    val mapRow = if (mapper is KotlinDataClassMapper<T>) mapper.bind(fields) else { row: ResultSet -> mapper(row, fields) }
+    val mapRow = bindRowMapper(mapper, fields)
     do {
         consume(mapRow(this))
     } while (next())

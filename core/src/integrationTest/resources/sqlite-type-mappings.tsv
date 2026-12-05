@@ -1,0 +1,15 @@
+SQL type	Kotlin/JVM target	SQL literal
+INTEGER	java.lang.Integer	42
+BIGINT	java.lang.Long	42
+REAL	java.lang.Double	2.5
+TEXT	java.lang.String	'Kapper'
+TEXT	java.util.UUID	'3d624eba-d5a2-4d97-bfe4-c35cdd148270'
+TEXT	java.time.Duration	'PT1H'
+TEXT	java.time.Period	'P1D'
+TEXT	java.time.Year	'2026'
+TEXT	java.time.YearMonth	'2026-12'
+TEXT	java.time.OffsetTime	'12:00:00+01:00'
+TEXT	java.time.OffsetDateTime	'2026-12-01T12:00:00+01:00'
+TEXT	java.time.ZonedDateTime	'2026-12-01T12:00:00+01:00[Europe/Paris]'
+TEXT	java.math.BigInteger	'12345678901234567890'
+BLOB	byte[]	X'01FF'

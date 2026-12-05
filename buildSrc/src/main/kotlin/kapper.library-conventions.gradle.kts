@@ -211,6 +211,9 @@ tasks.register("generateMarkdownDocs") {
                     .replace(".html)", ")")
                     .replace("](kapper/", "](./")
                     .replace("](${project.name}/", "](./")
+                    // Dokka emits raw generic delimiters inside Code spans. Vue parses them as markup.
+                    .replace("><</span>", ">&lt;</span>")
+                    .replace(">></span>", ">&gt;</span>")
                 file.writeText(fixedContent)
             }
         

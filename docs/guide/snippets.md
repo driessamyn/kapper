@@ -21,7 +21,10 @@ import net.samyn.kapper.execute
 import net.samyn.kapper.executeAll
 import net.samyn.kapper.executeReturning
 import net.samyn.kapper.query
+import net.samyn.kapper.queryRows
 import net.samyn.kapper.querySingle
+import net.samyn.kapper.querySingleValue
+import net.samyn.kapper.withQuerySequence
 
 data class User(
     val id: UUID,
@@ -68,6 +71,14 @@ fun selectOne(
     )
 ```
 
+## Select a scalar
+
+Map a single-column result to a scalar type.
+
+```kotlin
+fun countUsers(connection: Connection): Long? = connection.querySingleValue<Long>("SELECT COUNT(*) FROM users")
+```
+
 ## Join
 
 Map a joined result set to a flat DTO.
@@ -82,6 +93,17 @@ fun selectUsersWithOrderCount(connection: Connection): List<UserWithOrders> =
         GROUP BY u.id, u.name
         """.trimIndent(),
     )
+```
+
+## Streaming
+
+Stream a large result set as a Sequence.
+
+```kotlin
+fun firstUserName(connection: Connection): String? =
+    connection.withQuerySequence("SELECT name FROM users ORDER BY id", mapper = { it.resultSet.getString("name") }) { names ->
+        names.firstOrNull()
+    }
 ```
 
 ## Insert
@@ -162,6 +184,18 @@ fun batchInsert(
     )
 ```
 
+## Enum property
+
+Map a VARCHAR column to an enum property.
+
+```kotlin
+enum class UserStatus { ACTIVE, INACTIVE }
+
+data class UserStatusRow(val name: String, val status: UserStatus)
+
+fun selectUserStatuses(connection: Connection): List<UserStatusRow> = connection.query<UserStatusRow>("SELECT name, status FROM users")
+```
+
 ## Nullable column
 
 Map a NULL column to a nullable property.
@@ -169,6 +203,26 @@ Map a NULL column to a nullable property.
 ```kotlin
 // email is nullable; a NULL column maps to null.
 fun selectNullable(connection: Connection): List<User> = connection.query<User>("SELECT id, name, email, status, created_at FROM users")
+```
+
+## Custom mapper
+
+Map a row by hand with the Row abstraction.
+
+```kotlin
+fun userNames(connection: Connection): List<String> =
+    connection.queryRows("SELECT name FROM users") { row -> row.resultSet.getString("name") }
+```
+
+## jsonb column
+
+Map a PostgreSQL jsonb column to String.
+
+```kotlin
+data class UserPreferences(val preferences: String)
+
+fun selectUserPreferences(connection: Connection): List<UserPreferences> =
+    connection.query<UserPreferences>("SELECT preferences FROM users")
 ```
 
 ## Coroutines

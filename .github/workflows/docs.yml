@@ -63,6 +63,9 @@ jobs:
         run: npm run generate:snippets
         working-directory: docs
 
+      - name: Generate tested type matrix
+        run: node docs/scripts/generate-type-matrix.mjs
+
       - name: Verify generated snippets are up to date
         run: |
           git diff --exit-code -- docs/_generated docs/guide/snippets.md

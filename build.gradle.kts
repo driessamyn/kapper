@@ -16,6 +16,7 @@ dependencyLocking {
 dependencies {
     kover(project(":kapper"))
     kover(project(":kapper-coroutines"))
+    kover(project(":kapper-datetime"))
 }
 
 semver {
@@ -57,7 +58,7 @@ tasks.register("generateApiDocs") {
     group = "documentation"
     description = "Generate API documentation for all modules"
     
-    dependsOn(":kapper:generateMarkdownDocs", ":kapper-coroutines:generateMarkdownDocs")
+    dependsOn(":kapper:generateMarkdownDocs", ":kapper-coroutines:generateMarkdownDocs", ":kapper-datetime:generateMarkdownDocs")
     
     doLast {
         val apiIndexFile = file("docs/api/index.md")
@@ -68,6 +69,7 @@ tasks.register("generateApiDocs") {
 
 - [**kapper**](./kapper/) - Main ORM functionality
 - [**kapper-coroutines**](./kapper-coroutines/) - Kotlin coroutines support
+- [**kapper-datetime**](./kapper-datetime/) - kotlinx-datetime converters
 
 ## External Links
 

@@ -169,32 +169,53 @@ val categorySales = connection.query<CategorySales>("""
 
 ### Manual Row Mapping
 
-For maximum performance or complex mapping logic:
+Read named columns through a row mapper.
+
+<!--@include: ../_generated/snippets/custom-mapper.md-->
+
+### Database-generated keys
+
+When the driver supports JDBC generated keys, use `executeGeneratedKeys` to read its key result set. Column labels and types depend on the driver.
 
 ```kotlin
-val users = connection.query(
-    "SELECT id, name, email, created_at FROM users"
-) { rs, _ ->
-    User(
-        id = rs.getLong("id"),
-        name = rs.getString("name"),
-        email = rs.getString("email"),
-        createdAt = rs.getTimestamp("created_at").toInstant()
-    )
+val ids = connection.executeGeneratedKeys("INSERT INTO users(name) VALUES (:name)", "name" to "Ada") {
+    it.resultSet.getLong(1)
 }
 ```
 
+### Streaming rows
+
+Consume the sequence inside the callback. Kapper closes its statement and result set when the callback exits, including after a partial read.
+
+<!--@include: ../_generated/snippets/streaming.md-->
+
 ### Scalar Results
 
-For simple scalar queries:
+Query a supported scalar type when the result has exactly one column. SQL NULL maps to
+`Optional.empty()` for an `Optional<T>` target. Other scalar targets raise a mapping error.
 
 ```kotlin
-val userEmails = connection.query<String>("SELECT email FROM users WHERE active = true")
+val userEmails = connection.query<String>("SELECT email FROM users WHERE active = true AND email IS NOT NULL")
 
 val orderTotals = connection.query<BigDecimal>(
     "SELECT total FROM orders WHERE user_id = :userId",
     "userId" to 123
 )
+```
+
+Use `queryScalar<T>()` for a list of values or `querySingleValue<T>()` for at most one row.
+`querySingleValue<T>()` returns null when the result has no rows.
+
+See the [scalar query snippet](snippets.md#select-a-scalar).
+
+### Map Results
+
+Use `query<Map<String, Any?>>()` to get each row keyed by its JDBC column labels. Values come from
+the driver's `getObject()`, including nulls. Give duplicate labels distinct SQL aliases to keep
+both values.
+
+```kotlin
+val rows = connection.query<Map<String, Any?>>("SELECT id, name, email FROM users")
 ```
 
 See [mapping](mapping.md) for more detail and more advanced mapping support.

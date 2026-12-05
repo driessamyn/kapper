@@ -1,6 +1,7 @@
 package net.samyn.kapper
 
 import net.samyn.kapper.internal.automapper.createAutoMapper
+import net.samyn.kapper.internal.automapper.createScalarMapper
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -13,7 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
  * or when a marginal performance improvement is sought by avoiding reflection used by the auto-mappers.
  */
 class MapperRegistry {
-    private val registry = ConcurrentHashMap<Class<*>, Mapper<*>>()
+    private data class Entry(val mapper: Mapper<*>, val automatic: Boolean = false)
+
+    private val registry = ConcurrentHashMap<Class<*>, Entry>()
 
     /**
      * Registers a mapper for a specific class.
@@ -34,7 +37,7 @@ class MapperRegistry {
         clazz: Class<T>,
         mapper: Mapper<T>,
     ) {
-        check(registry.putIfAbsent(clazz, mapper) == null) {
+        check(registry.putIfAbsent(clazz, Entry(mapper)) == null) {
             "Mapper for class $clazz is already registered."
         }
     }
@@ -58,8 +61,8 @@ class MapperRegistry {
         clazz: Class<T>,
         mapper: Mapper<T>,
     ) {
-        val existing = registry.putIfAbsent(clazz, mapper)
-        check(!(existing != null && existing.javaClass !== mapper.javaClass)) {
+        val existing = registry.putIfAbsent(clazz, Entry(mapper))
+        check(!(existing != null && existing.mapper.javaClass !== mapper.javaClass)) {
             "Mapper for class $clazz is already registered with a different instance."
         }
     }
@@ -67,10 +70,18 @@ class MapperRegistry {
     /**
      * Retrieves a mapper for a specific class.
      *
-     * If no custom mapper is found, the auto-mapper is created and registered.
+     * An explicitly registered mapper takes precedence. A registered converter supplies a scalar
+     * mapper for this lookup, so later lookups reflect changes to the converter registry.
+     * Otherwise, the registry reuses or creates a cached automatic mapper.
      */
     fun <T : Any> get(clazz: Class<T>): Mapper<T> {
+        registered(clazz)?.let { return it }
+        val converters = Kapper.converterRegistry
+        if (converters.get(clazz) != null) return createScalarMapper(clazz, converters)
         @Suppress("UNCHECKED_CAST")
-        return registry.computeIfAbsent(clazz) { createAutoMapper(it) } as Mapper<T>
+        return registry.computeIfAbsent(clazz) { Entry(createAutoMapper(it), automatic = true) }.mapper as Mapper<T>
     }
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T : Any> registered(clazz: Class<T>): Mapper<T>? = registry[clazz]?.takeUnless { it.automatic }?.mapper as Mapper<T>?
 }

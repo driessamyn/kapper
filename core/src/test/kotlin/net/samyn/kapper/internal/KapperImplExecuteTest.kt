@@ -49,7 +49,7 @@ class KapperImplExecuteTest {
     }
 
     init {
-        mockkStatic(Connection::executeQuery)
+        mockkStatic(Connection::executeQueryWithRegistry)
         mockkStatic(Connection::getDbFlavour)
         mockkStatic(ResultSet::extractFields)
         every { mockConnection.getDbFlavour() } returns DbFlavour.UNKNOWN

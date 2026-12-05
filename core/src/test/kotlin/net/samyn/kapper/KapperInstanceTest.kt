@@ -8,7 +8,6 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.verify
 import org.junit.jupiter.api.Test
@@ -38,6 +37,8 @@ class KapperInstanceTest {
 
     data class Foo(val id: Int, val name: String)
 
+    class Unsupported
+
     @Test
     fun `query default implementation assumes registered mapper`() {
         val k = mockk<Kapper>(relaxed = true)
@@ -56,16 +57,11 @@ class KapperInstanceTest {
     @Test
     fun `query default implementation throws when mapper cannot be created`() {
         val k = Kapper.createInstance()
-        val ex = RuntimeException("test")
-        mockkObject(Kapper.mapperRegistry) {
-            every { Kapper.mapperRegistry.get(Foo::class.java) } throws ex
-            shouldThrow<KapperMappingException> {
-                k.query(Foo::class.java, mockk<Connection>(relaxed = true), "FOO", emptyMap())
-            } should {
-                it.cause shouldBe ex
-                it.message shouldContain Foo::class.java.name
-                it.message shouldContain "test"
-            }
+        shouldThrow<KapperMappingException> {
+            k.query(Unsupported::class.java, mockk<Connection>(relaxed = true), "FOO", emptyMap())
+        } should {
+            it.cause?.message shouldContain "Cannot create auto mapper"
+            it.message shouldContain Unsupported::class.java.name
         }
     }
 
@@ -87,16 +83,11 @@ class KapperInstanceTest {
     @Test
     fun `querySingle default implementation throws when auto-mapper cannot be created`() {
         val k = Kapper.createInstance()
-        val ex = RuntimeException("test")
-        mockkObject(Kapper.mapperRegistry) {
-            every { Kapper.mapperRegistry.get(Foo::class.java) } throws ex
-            shouldThrow<KapperMappingException> {
-                k.querySingle(Foo::class.java, mockk<Connection>(relaxed = true), "FOO", emptyMap())
-            } should {
-                it.cause shouldBe ex
-                it.message shouldContain Foo::class.java.name
-                it.message shouldContain "test"
-            }
+        shouldThrow<KapperMappingException> {
+            k.querySingle(Unsupported::class.java, mockk<Connection>(relaxed = true), "FOO", emptyMap())
+        } should {
+            it.cause?.message shouldContain "Cannot create auto mapper"
+            it.message shouldContain Unsupported::class.java.name
         }
     }
 }

@@ -1,0 +1,11 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const root = new URL('../../', import.meta.url)
+const fixture = new URL('core/src/integrationTest/resources/sqlite-type-mappings.tsv', root)
+const rows = readFileSync(fixture, 'utf8').trim().split('\n').slice(1)
+const table = ['| SQLite column | Kotlin/JVM target |', '| --- | --- |']
+for (const row of rows) {
+  const [column, target] = row.split('\t')
+  table.push(`| ${column} | \`${target}\` |`)
+}
+writeFileSync(new URL('docs/_generated/type-matrix.md', root), table.join('\n') + '\n')
