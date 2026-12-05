@@ -51,6 +51,8 @@ class TypeMappingTest {
 
     data class Tags(val labels: List<String?>)
 
+    data class NonNullTags(val labels: List<String>)
+
     data class Code(val value: String)
 
     data class CodedRow(val code: Code)
@@ -181,6 +183,9 @@ class TypeMappingTest {
             }
         registry.register(Code::class, codec)
         registry.get(Code::class.java) shouldBe codec
+        val fixed = Jdbc(Column("code", JDBCType.CHAR))
+        every { fixed.result.getString(1) } returns "code:ABC"
+        kapper.querySingle(CodedRow::class.java, fixed.connection, "SELECT code", emptyMap()) shouldBe CodedRow(Code("ABC"))
         val jdbc = Jdbc(Column("code"))
         every { jdbc.result.getString(1) } returns "code:ABC"
         kapper.querySingle(CodedRow::class.java, jdbc.connection, "SELECT code", emptyMap())?.code?.value shouldBe "ABC"
@@ -230,6 +235,9 @@ class TypeMappingTest {
         every { array.array } returns arrayOf("tag:one", null, "tag:two")
         every { jdbc.result.getArray(1) } returns array
         kapper.querySingle(Tags::class.java, jdbc.connection, "SELECT labels", emptyMap()) shouldBe Tags(listOf("one", null, "two"))
+        shouldThrow<KapperMappingException> {
+            kapper.querySingle(NonNullTags::class.java, jdbc.connection, "SELECT labels", emptyMap())
+        }.message shouldContain "non-null list element"
     }
 
     @Test
