@@ -31,8 +31,20 @@ fun <T : Any, R> Connection.withQuerySequence(
     vararg args: Pair<String, Any?>,
     mapper: (Row) -> T,
     consume: (Sequence<T>) -> R,
+): R = withQuerySequence(sql, *args, fetchSize = 0, mapper = mapper, consume = consume)
+
+/**
+ * Consume rows with a driver fetch-size hint. PostgreSQL requires an open transaction
+ * with auto-commit disabled to fetch through a cursor.
+ */
+fun <T : Any, R> Connection.withQuerySequence(
+    sql: String,
+    vararg args: Pair<String, Any?>,
+    fetchSize: Int,
+    mapper: (Row) -> T,
+    consume: (Sequence<T>) -> R,
 ): R =
-    executeQuery(Query(sql), args.toMap()).use { rs ->
+    executeQuery(Query(sql), args.toMap(), fetchSize).use { rs ->
         val row = Row(rs)
         consume(generateSequence { if (rs.next()) mapper(row) else null }.constrainOnce())
     }

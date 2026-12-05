@@ -17,6 +17,7 @@ dependencies {
     kover(project(":kapper"))
     kover(project(":kapper-coroutines"))
     kover(project(":kapper-datetime"))
+    kover(project(":kapper-test"))
 }
 
 semver {
@@ -58,7 +59,7 @@ tasks.register("generateApiDocs") {
     group = "documentation"
     description = "Generate API documentation for all modules"
     
-    dependsOn(":kapper:generateMarkdownDocs", ":kapper-coroutines:generateMarkdownDocs", ":kapper-datetime:generateMarkdownDocs")
+    dependsOn(":kapper:generateMarkdownDocs", ":kapper-coroutines:generateMarkdownDocs", ":kapper-datetime:generateMarkdownDocs", ":kapper-test:generateMarkdownDocs")
     
     doLast {
         val apiIndexFile = file("docs/api/index.md")
@@ -70,6 +71,8 @@ tasks.register("generateApiDocs") {
 - [**kapper**](./kapper/) - Main ORM functionality
 - [**kapper-coroutines**](./kapper-coroutines/) - Kotlin coroutines support
 - [**kapper-datetime**](./kapper-datetime/) - kotlinx-datetime converters
+
+- [**kapper-test**](./kapper-test/) - SQLite testing harness
 
 ## External Links
 

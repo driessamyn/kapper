@@ -1,0 +1,4344 @@
+# Kapper
+
+> Lightweight, Dapper-inspired ORM for Kotlin and the JVM. SQL-first, zero magic: extension functions on java.sql.Connection that map result sets to data classes and records.
+
+## Introduction
+
+# Introduction
+
+Kapper is a lightweight, Dapper-inspired ORM (Object-Relational Mapping) library written in Kotlin, targeting the JVM ecosystem.
+It embraces SQL rather than abstracting it away, providing a simple, intuitive API for executing queries and mapping results.
+
+## The Kapper Philosophy
+
+Instead of adding another abstraction layer, Kapper embraces three core principles:
+
+1. **SQL is the Best Query Language**: SQL has evolved over decades to be expressive, powerful, and optimised for database operations. 
+Instead of hiding it, we should leverage it directly.
+
+2. **Minimal Abstraction**: Kapper provides just enough abstraction to make database operations comfortable in Kotlin, without trying to reinvent database interactions.
+Kapper prefers extension of existing APIs than abstraction of them.
+
+3. **Transparency**: What you write is what gets executed.
+There's no magic query generation or hidden database calls.
+
+## Why Kapper?
+
+Kapper aims to go against the grain of the heavyweight database abstractions.
+Instead, it makes JDBC support easy without taking away any flexibility.
+In fact, it can happily live alongside an existing _vanilla_ JDBC integration and/or your existing DB layer.
+
+It does _not_ generate code, it does not introduce another layer of abstraction, it is never intrusive.
+It does _not_ hide SQL, instead it embraces the fact that SQL is the best language for DB interaction.
+
+## Key Features
+
+- **Simple API**: Kapper provides a familiar set of methods for executing SQL queries, mapping results to Kotlin data classes, and updating/inserting data.
+- **Extensibility**: The Kapper API is implemented as extension functions on the `java.sql.Connection` interface, allowing seamless integration with existing JDBC code.
+- **Lightweight**: Kapper has minimal external dependencies, focusing on providing core functionality without bloat.
+- **Fast**: Kapper's extension design means that it is possible to match "raw" JDBC performance, while its auto-mapper equals or outperforms other ORMs.
+- **Supported DBs**: PostgreSQL, MySQL, SQLite, Oracle, MS SQL Server, DuckDB in CI, plus MariaDB, TiDB, StarRocks, CockroachDB, YugabyteDB and Firebird on a compatibility schedule. See [Database Support](./database-support.md) for the full tiered matrix.
+
+## Next Steps
+
+- [Install Kapper](./installation.md) in your project
+- Follow the [Quick Start](./quick-start.md) guide
+- Explore [Examples](/examples/) to see Kapper in action
+- Check out [Performance benchmarks](/performance/) to see how fast Kapper is
+
+## Installation
+
+# Installation
+
+## Gradle (Kotlin DSL)
+
+Add Kapper to your `build.gradle.kts`:
+
+```kotlin
+dependencies {
+    implementation("net.samyn:kapper:%kapper_version%")
+}
+```
+
+For coroutine support, use:
+
+```kotlin
+dependencies {
+    implementation("net.samyn:kapper-coroutines:%kapper_version%")
+}
+```
+
+For kotlinx-datetime mapping, add the optional `kapper-datetime` module and register its
+converters. See [kotlinx-datetime mappings](./mapping.md#kotlinx-datetime).
+
+## Gradle (Groovy)
+
+Add Kapper to your `build.gradle`:
+
+```groovy
+dependencies {
+    implementation 'net.samyn:kapper:%kapper_version%'
+}
+```
+
+## Maven
+
+Add the following dependency to your `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>net.samyn</groupId>
+    <artifactId>kapper</artifactId>
+    <version>%kapper_version%</version>
+</dependency>
+```
+
+## Snapshot Versions
+
+Snapshot releases are published from the `main` branch to [GitHub Packages](https://github.com/driessamyn/kapper/packages).
+
+To use snapshots, add GitHub packages as a repository:
+
+```kotlin
+repositories {
+    mavenCentral()
+    maven {
+        name = "GitHubPackages"
+        url = uri("https://maven.pkg.github.com/driessamyn/kapper")
+        credentials {
+            username = project.findProperty("gh.user") as String? ?: System.getenv("GH_USERNAME")
+            password = project.findProperty("gh.key") as String? ?: System.getenv("GH_TOKEN")
+        }
+    }
+}
+```
+
+## Database Drivers
+
+You'll also need to include the JDBC driver for your database, for example:
+
+### PostgreSQL
+```kotlin
+implementation("org.postgresql:postgresql:42.7.8")
+```
+
+### MySQL
+```kotlin
+implementation("com.mysql:mysql-connector-j:9.4.0")
+```
+
+### SQLite
+```kotlin
+implementation("org.xerial:sqlite-jdbc:3.50.3.0")
+```
+
+### Oracle
+```kotlin
+implementation("com.oracle.database.jdbc:ojdbc11:23.9.0.25.07")
+```
+
+### SQL Server
+```kotlin
+implementation("com.microsoft.sqlserver:mssql-jdbc:13.2.1.jre11")
+```
+
+## Connection Pooling (Recommended)
+
+For production use, consider using a connection pool like [HikariCP](https://github.com/brettwooldridge/HikariCP):
+
+```kotlin
+implementation("com.zaxxer:HikariCP:5.0.1")
+```
+
+## GraalVM Native Image
+
+Kapper includes reflection metadata in its core JAR as a stopgap for Native Image builds.
+Auto-mapping uses reflection on the data classes and Java records your application supplies.
+Add those classes to your application's `META-INF/native-image/<group>/<artifact>/reflect-config.json`.
+Register the declared constructors for Kotlin data classes to include the synthetic constructor Kotlin
+uses for default values. For Java records, register the record components and canonical constructor.
+For example, a data class named `com.example.User` needs this entry.
+
+```json
+[
+  {
+    "name": "com.example.User",
+    "allDeclaredConstructors": true
+  }
+]
+```
+
+Use a JDBC driver that supports Native Image and follow its configuration instructions. To collect
+metadata for your application's model types, run representative queries with the GraalVM tracing
+agent. [GraalVM tracing agent documentation](https://www.graalvm.org/jdk21/reference-manual/native-image/metadata/AutomaticMetadataCollection/)
+
+## Next Steps
+
+Now that Kapper is installed, continue with the [Quick Start Guide](./quick-start.md) to see it in action.
+
+## Quick Start
+
+# Quick Start
+
+This guide will get you up and running with Kapper in just a few minutes.
+
+## Setup Database Connection
+
+First, set up your database connection. We'll use [HikariCP](https://github.com/brettwooldridge/HikariCP) for connection pooling:
+
+```kotlin
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+
+val dataSource = HikariDataSource(HikariConfig().apply {
+    jdbcUrl = "jdbc:postgresql://localhost:5432/mydatabase"
+    username = "myuser"
+    password = "mypassword"
+})
+```
+
+## Define Your Data Class
+
+Create a simple data class* that matches your database table:
+
+```kotlin
+import java.util.UUID
+
+data class SuperHero(
+    val id: UUID, 
+    val name: String, 
+    val email: String? = null, 
+    val age: Int? = null
+)
+```
+
+*Java record classes are also [supported](mapping.md#java-records-support).
+
+## Create Your Table
+
+```sql
+CREATE TABLE super_heroes (
+    id UUID PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(100),
+    age INT
+);
+```
+
+## Basic Operations
+
+### Query Data
+
+```kotlin
+import net.samyn.kapper.query
+
+// Get all heroes
+val heroes = dataSource.connection.use {
+    it.query<SuperHero>("SELECT * FROM super_heroes")
+}
+
+// Query with parameters
+val olderHeroes = dataSource.connection.use {
+    it.query<SuperHero>(
+        "SELECT * FROM super_heroes WHERE age > :age",
+        "age" to 30
+    )
+}
+
+// Find a single hero
+val batman = dataSource.connection.use {
+    it.querySingle<SuperHero>(
+        "SELECT * FROM super_heroes WHERE name = :name",
+        "name" to "Batman"
+    )
+}
+```
+
+### Insert Data
+
+```kotlin
+import net.samyn.kapper.execute
+
+dataSource.connection.use {
+    it.execute(
+        """
+        INSERT INTO super_heroes(id, name, email, age) 
+        VALUES (:id, :name, :email, :age)
+        """,
+        "id" to UUID.randomUUID(),
+        "name" to "Wonder Woman",
+        "email" to "wonder@dc.com",
+        "age" to 3000
+    )
+}
+```
+
+### Update Data
+
+```kotlin
+dataSource.connection.use {
+    it.execute(
+        "UPDATE super_heroes SET age = :age WHERE name = :name",
+        "age" to 86,
+        "name" to "Batman"
+    )
+}
+```
+
+### Execute with DTOs
+
+You can also pass DTOs directly to execute functions:
+
+```kotlin
+val hero = SuperHero(UUID.randomUUID(), "Flash", "flash@dc.com", 28)
+
+dataSource.connection.use {
+    it.execute(
+        "INSERT INTO super_heroes(id, name, email, age) VALUES(:id, :name, :email, :age)",
+        hero,
+        "id" to SuperHero::id,
+        "name" to SuperHero::name,
+        "email" to SuperHero::email,
+        "age" to SuperHero::age
+    )
+}
+```
+
+## Transactions
+
+```kotlin
+import net.samyn.kapper.withTransaction
+
+dataSource.withTransaction { connection ->
+    // All operations in this block are transactional
+    connection.execute(
+        "INSERT INTO super_heroes(id, name, email, age) VALUES(:id, :name, :email, :age)",
+        "id" to UUID.randomUUID(),
+        "name" to "Spider-Man",
+        "email" to "spidey@marvel.com",
+        "age" to 16
+    )
+    
+    connection.execute(
+        "UPDATE super_heroes SET email = :email WHERE name = :name",
+        "email" to "peter.parker@marvel.com",
+        "name" to "Spider-Man"
+    )
+}
+```
+
+## That's It!
+
+You're now ready to use Kapper in your application. For more other examples and more advanced usage:
+
+- Explore [Examples](/examples/) for real-world patterns
+- Learn about [Coroutines Support](./coroutines.md) for async operations
+- See [Performance Tuning](./performance-tuning.md) for optimization tips
+
+## Philosophy
+
+# Philosophy
+
+Kapper is built on a set of core principles that guide its design and development.
+Understanding these principles will help you use Kapper effectively and appreciate why certain design decisions were made.
+
+## Core Principles
+
+### 1. SQL is the Best Query Language
+
+**SQL has evolved for decades to be the optimal language for database operations.**
+
+Rather than hiding SQL behind abstractions, Kapper embraces it:
+
+```kotlin
+// ✅ Kapper approach: Direct SQL
+val users = connection.query<User>("""
+    SELECT u.id, u.name, u.email,
+           COUNT(o.id) as order_count
+    FROM users u
+    LEFT JOIN orders o ON u.id = o.user_id  
+    WHERE u.active = true
+    GROUP BY u.id, u.name, u.email
+    HAVING COUNT(o.id) > 5
+    ORDER BY order_count DESC
+""")
+
+// ❌ Other ORMs: Hidden, complex abstractions
+val users = userRepository
+    .findActiveUsers()
+    .withOrders()
+    .havingOrderCountGreaterThan(5)
+    .orderByOrderCountDesc()
+```
+
+**Benefits of the SQL-first approach:**
+
+- **Predictable performance** - You see exactly what queries execute
+- **Full database feature access** - Use window functions, CTEs, database-specific features
+- **Easy optimization** - Direct control over query plans and indexes
+- **No learning curve** - If you know SQL, you know how to use Kapper
+- **Easy debugging** - just paste the SQL query into your favourite DB UI or CLI, no special extensions needed
+
+### 2. Minimal Abstraction
+
+**Kapper provides just enough abstraction to make JDBC comfortable, without hiding the underlying mechanisms.**
+
+```kotlin
+// Kapper extends existing JDBC APIs
+fun Connection.query<T>(...): List<T>
+fun Connection.querySingle<T>(...): T?
+fun Connection.execute(...): Long
+```
+
+This approach means:
+
+- **Small learning curve** - Familiar JDBC concepts with convenience
+- **Easy debugging** - Stack traces point to your code, not framework internals  
+- **Interoperability** - Works alongside existing JDBC code
+- **Flexibility** - Drop down to raw JDBC when needed, or complement existing libraries
+
+### 3. Transparency
+
+**What you write is what gets executed. No magic, no hidden behaviour.**
+
+```kotlin
+// This code...
+val user = connection.querySingle<User>(
+    "SELECT * FROM users WHERE id = :id",
+    "id" to 123
+)
+
+// ...does exactly what it says:
+// 1. Prepares the SQL statement
+// 2. Binds parameter 123 to :id
+// 3. Executes the query  
+// 4. Maps the single result to User
+// 5. Returns User or null
+```
+
+**No hidden costs:**
+
+- No lazy loading that triggers unexpected queries
+- No automatic query generation that might be inefficient  
+- No caching layers that can become stale
+- No connection management magic that can cause leaks
+
+### 4. Performance by Design
+
+**Kapper is designed to be as fast as hand-written JDBC while providing convenience.**
+
+#### Efficient Auto-Mapping
+
+```kotlin
+// Kapper's auto-mapping is optimised:
+// - Reflection is cached after first use
+// - Column index lookups are optimised
+// - Minimal object allocation during mapping
+
+val users = connection.query<User>("SELECT * FROM users")
+```
+
+#### Connection Management
+
+```kotlin
+// Kapper extends Connection directly - no connection wrapping
+dataSource.connection.use { connection ->
+    val users = connection.query<User>("SELECT * FROM users")
+    // Uses the raw Connection, no proxy overhead or new APIs to learn
+}
+```
+
+#### Predictable Resource Usage
+
+```kotlin
+// Memory usage is predictable and minimal:
+// - No object caching by default
+// - No proxy objects or lazy loading
+// - Explicit result set processing
+```
+
+### 5. Kotlin-First Design
+
+**Kapper leverages Kotlin's strengths while remaining Java-compatible.**
+
+#### Idiomatic Kotlin
+
+```kotlin
+// Nullable types for proper null handling
+data class User(
+    val id: Long,
+    val name: String,
+    val email: String? = null  // Handles NULL columns gracefully
+)
+
+// Extension functions for natural APIs
+fun DataSource.withTransaction<T>(block: (Connection) -> T): T
+
+// Coroutines support (with kapper-coroutines)
+suspend fun getUsers(): List<User> {
+    return dataSource.withConnection { connection ->
+        connection.query<User>("SELECT * FROM users")
+    }
+}
+```
+
+#### Java Compatibility
+
+```java
+// Works seamlessly with Java
+public List<User> getUsers() {
+    try (Connection conn = dataSource.getConnection()) {
+        return KapperJava.query(conn, "SELECT * FROM users", User.class);
+    }
+}
+
+// Java Records support
+public record User(Long id, String name, String email) {}
+```
+
+## Design Decisions
+
+### Why Not a Query Builder?
+
+Query builders add complexity and often generate suboptimal SQL:
+
+```kotlin
+// Query builder approach (not Kapper)
+query.select("users.*")
+     .leftJoin("orders", "users.id = orders.user_id")
+     .where("users.active = ?", true)
+     .groupBy("users.id")
+     .having("COUNT(orders.id) > ?", 5)
+     .orderBy("COUNT(orders.id) DESC")
+
+// Problems:
+// - Verbose for complex queries
+// - Type-unsafe (strings everywhere)  
+// - Generated SQL might not be optimal
+// - Hard to use database-specific features
+// - Another API to learn
+```
+
+Kapper's approach is more direct:
+
+```kotlin
+// Kapper approach: Direct SQL
+val users = connection.query<User>("""
+    SELECT u.* FROM users u
+    LEFT JOIN orders o ON u.id = o.user_id
+    WHERE u.active = true
+    GROUP BY u.id
+    HAVING COUNT(o.id) > 5
+    ORDER BY COUNT(o.id) DESC
+""")
+
+// Benefits:
+// - Clear and concise
+// - Full SQL feature access
+// - Optimal query plans
+// - Easy to optimise
+// - Stick to the one DB query language which you will need to learn anyway: SQL
+```
+
+### Why Not Active Record?
+
+Active Record patterns mix data and behaviour, leading to complex object hierarchies:
+
+```kotlin
+// Active Record approach (not Kapper)
+class User : ActiveRecord {
+    fun orders(): List<Order> = find("orders").where("user_id", id)
+    fun save(): Boolean = persist()
+    fun delete(): Boolean = destroy()
+}
+
+// Problems:
+// - Objects become heavy with database logic
+// - Hard to test (database coupling)
+// - Performance issues (hidden queries)
+// - Complex inheritance hierarchies
+```
+
+Kapper separates concerns:
+
+```kotlin
+// Kapper approach: Simple data classes or DTOs
+data class User(val id: Long, val name: String, val email: String)
+
+// Separate repository for data access
+class UserRepository(private val dataSource: DataSource) {
+    fun findById(id: Long): User? = dataSource.connection.use { connection ->
+        connection.querySingle<User>("SELECT * FROM users WHERE id = :userId", "userId" to id)
+    }
+    
+    fun save(user: User): Long = dataSource.connection.use { connection ->
+        connection.execute("INSERT INTO users (name, email) VALUES (:name, :email)", 
+            "name" to user.name, 
+            "email" to user.email)
+    }
+}
+
+// Benefits:
+// - Simple, testable objects
+// - Clear separation of concerns
+// - Explicit database operations
+// - Easy to reason about
+```
+
+### Why No Automatic Relationships?
+
+Automatic relationship loading leads to unpredictable performance:
+
+```kotlin
+// ORM approach (not Kapper)
+@Entity
+class User {
+    @OneToMany(fetch = FetchType.LAZY)
+    List<Order> orders; // Triggers query when accessed
+}
+
+user.getOrders(); // Hidden database query!
+
+// Problems:
+// - N+1 query problems
+// - Unpredictable performance  
+// - Hard to optimise
+// - Hidden complexity
+```
+
+Kapper makes relationships explicit:
+
+```kotlin
+// Kapper approach: Explicit queries
+data class User(val id: Long, val name: String)
+data class Order(val id: Long, val userId: Long, val total: BigDecimal)
+
+// Explicit relationship loading
+fun getUserWithOrders(userId: Long): UserWithOrders? {
+    return dataSource.connection.use { connection ->
+        val user = connection.querySingle<User>(
+            "SELECT * FROM users WHERE id = :userId", 
+            "userId" to userId
+        ) ?: return null
+
+        val orders = connection.query<Order>(
+            "SELECT * FROM orders WHERE user_id = :userId", 
+            "userId" to userId
+        )
+
+        UserWithOrders(user, orders)
+    }
+}
+
+// or more efficiently
+fun getUserOrders(userId: Long): List<UserOrder> {
+    return dataSource.connection.use { connection ->
+        connection.query<UserOrder>(
+            """
+            SELECT *
+            FROM orders o
+            INNER JOIN users u on o.user_id = u.id
+            WHERE u.id = :userId
+            """,
+            "userId" to userId
+        )
+    }
+}
+
+// Benefits:
+// - Explicit performance characteristics
+// - No hidden queries
+// - Easy to optimise (combine queries, add indexes)
+// - Clear data loading strategy
+```
+
+## Philosophy in Practice
+
+These principles guide every aspect of Kapper's design:
+
+### API Design
+- Extension functions over new classes
+- Familiar JDBC concepts
+- Minimal method overloading
+
+### Error Handling
+- Clear, actionable error messages
+- Preserve original SQL exceptions
+- Fail fast with helpful context
+
+### Documentation
+- SQL examples for every feature
+- Performance characteristics clearly stated
+- Real-world usage patterns
+
+### Community
+- Open source with permissive license
+- Clear contribution guidelines
+- Responsive to user feedback
+
+## Conclusion
+
+Kapper's philosophy prioritizes **simplicity, transparency, and performance** over feature richness. This makes it ideal for teams that value:
+
+- **Control** over their data access layer
+- **Performance** that scales with their application
+- **Simplicity** that reduces maintenance burden
+- **SQL skills** as a core competency
+
+By embracing these principles, Kapper helps you build robust, performant applications while keeping your database layer simple and maintainable.
+
+## Next Steps
+
+- [Quick Start](./quick-start.md) - See the philosophy in action
+- [Basic Usage](./basic-usage.md) - Learn the core APIs
+- [Performance](../performance/) - Understand Kapper's performance characteristics
+
+## Framework Comparisons
+
+# Comparing Database Access Libraries
+
+A database operation needs a SQL statement, bound values and a connection. A read also needs to turn returned columns into application data. The transaction boundary determines which operations commit or roll back together. The choice of library determines which of those responsibilities stay in your code.
+
+## Who Writes the Query?
+
+| Library | How you express a query | How you get application objects | Where you set the transaction scope |
+| --- | --- | --- | --- |
+| JDBC | SQL in a `PreparedStatement` | Read a `ResultSet` and construct objects | JDBC `Connection` |
+| Kapper | SQL passed to a JDBC `Connection` extension | Automatic mapping to Kotlin data classes or Java records, or a custom row mapper | JDBC `Connection` or Kapper's `withTransaction` helper |
+| JetBrains Exposed | Typed Kotlin SQL DSL over table and column definitions | Map DSL rows to your own objects, or use the separate DAO API for entities | Exposed `transaction` for JDBC, with a separate R2DBC API |
+| Ktorm | Typed Kotlin SQL DSL or entity sequence API | Map DSL rows or use table bindings to populate entities | Ktorm `Database.useTransaction` |
+| Hibernate ORM | Entity operations, HQL, the Criteria API or native SQL | Map entities or query projections. A stateful session tracks its managed entities | Hibernate or JPA transaction API, or an application-managed transaction boundary |
+
+[JDBC connection API](https://docs.oracle.com/en/java/javase/17/docs/api/java.sql/java/sql/Connection.html) · [Exposed APIs](https://www.jetbrains.com/help/exposed/about.html) · [Exposed transactions](https://www.jetbrains.com/help/exposed/transactions.html) · [Ktorm entity queries](https://www.ktorm.org/en/entity-finding.html) · [Ktorm transactions](https://www.ktorm.org/en/transaction-management.html) · [Hibernate ORM user guide](https://docs.hibernate.org/orm/7.0/userguide/html_single/)
+
+## One Lookup with Kapper and Exposed
+
+Consider reading a hero's name from an existing PostgreSQL table with a UUID primary key. Both examples return a `HeroSummary?`. A missing row produces `null`.
+
+With Kapper, the SQL specifies the projection and filter. Kapper binds the UUID and maps the selected columns to the data class. The caller supplies the connection.
+
+```kotlin
+import net.samyn.kapper.querySingle
+import java.sql.Connection
+import java.util.UUID
+
+data class HeroSummary(val id: UUID, val name: String)
+
+fun findHero(connection: Connection, id: UUID): HeroSummary? =
+    connection.querySingle<HeroSummary>(
+        "SELECT id, name FROM super_heroes WHERE id = :id",
+        "id" to id,
+    )
+```
+
+With Exposed's JDBC DSL, Kotlin column objects specify the projection and filter. Exposed generates the SQL and binds the UUID. The caller supplies an Exposed `Database`, and the lookup maps the row within an Exposed transaction. [Exposed CRUD operations](https://www.jetbrains.com/help/exposed/dsl-crud-operations.html)
+
+```kotlin
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.java.javaUUID
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.util.UUID
+
+object Heroes : Table("super_heroes") {
+    val id = javaUUID("id")
+    val name = varchar("name", 100)
+    override val primaryKey = PrimaryKey(id)
+}
+
+data class HeroSummary(val id: UUID, val name: String)
+
+fun findHero(database: Database, id: UUID): HeroSummary? =
+    transaction(database) {
+        Heroes.select(Heroes.id, Heroes.name)
+            .where { Heroes.id eq id }
+            .singleOrNull()
+            ?.let { HeroSummary(it[Heroes.id], it[Heroes.name]) }
+    }
+```
+
+The Exposed expression uses typed columns, so the Kotlin compiler can check the type of the ID passed to `eq`. Both approaches depend on the deployed schema. With Kapper, the database checks SQL syntax and column names at execution, and Kapper maps the returned names and types.
+
+## What This Means for an Application
+
+- **JDBC** lets you choose exactly how to bind values and read rows. Kapper keeps the same connection and SQL model and handles prepared statements, parameter binding and row mapping.
+- **Kapper** fits codebases that keep queries in SQL, including existing queries and database-specific features. Application code chooses when to issue writes and can return a purpose-built projection for each query.
+- **Exposed and Ktorm** fit Kotlin codebases that want to build queries from typed columns. Their DSLs make it possible to compose predicates in Kotlin. Exposed also offers entity access through its JDBC DAO API and non-blocking access through its R2DBC DSL. Ktorm offers sequence-style entity queries. [Exposed modules](https://www.jetbrains.com/help/exposed/adding-dependencies.html) · [Ktorm entity queries](https://www.ktorm.org/en/entity-finding.html)
+- **Hibernate ORM** fits applications that work with managed entities and relationships. In a stateful session, Hibernate can detect changes to managed objects and issue SQL at flush time. Fetch plans and session boundaries affect when related data is loaded and how many statements run. [Hibernate ORM user guide](https://docs.hibernate.org/orm/7.0/userguide/html_single/)
+
+## What the Benchmarks Measure
+
+The JMH suite exercises a lookup by primary key, a 100-row read, a join, a single-row insert and a single-row update on the same schema and seed data. It reuses a JDBC connection and includes result materialisation and the transaction work each strategy performs. The Exposed strategy exercises its JDBC DSL, using one transaction per operation. Hibernate exercises its stateful session. The current fixture restores auto-commit after seeding so writes through JDBC auto-commit and framework-managed transactions each include a commit.
+
+Published charts describe their measured versions and configurations. The current suite can run Exposed alongside the other strategies on SQLite and PostgreSQL. Benchmark your own query shapes, result sizes and transaction boundaries when those differ from this workload.
+
+## Next Steps
+
+- [Kapper vs Hibernate](../examples/comparisons/hibernate.md) and [Kapper vs Ktorm](../examples/comparisons/ktorm.md) for side-by-side examples.
+- [Performance comparisons](../performance/comparisons.md) for published measurements and instructions to run the Exposed comparison.
+- [Mapping](./mapping.md) and [Transaction management](./transactions.md) for Kapper's row mapping and JDBC transaction APIs.
+
+## Basic Usage
+
+# Basic Usage
+
+This section covers the fundamental operations you'll use with Kapper.
+
+## Core API
+
+Kapper's API is implemented as extension functions on `java.sql.Connection`, providing two main categories of functions:
+
+- **Query functions**: `query()` and `querySingle()` for SELECT operations
+- **Execute functions**: `execute()` and `executeAll()` for DML operations (INSERT, UPDATE, DELETE)
+
+## Query Operations
+
+### Basic Queries
+
+```kotlin
+data class User(val id: Int, val name: String, val email: String)
+
+// Select all users
+val users = connection.query<User>("SELECT * FROM users")
+
+// Query with parameters
+val activeUsers = connection.query<User>(
+    "SELECT * FROM users WHERE status = :status",
+    "status" to "active"
+)
+```
+
+### Single Result Queries
+
+```kotlin
+// Find by ID
+val user = connection.querySingle<User>(
+    "SELECT * FROM users WHERE id = :id",
+    "id" to 123
+)
+
+// Returns null if not found
+val maybeUser = connection.querySingle<User>(
+    "SELECT * FROM users WHERE email = :email",
+    "email" to "nonexistent@example.com"
+) // Returns null
+```
+
+### Complex Queries
+
+Kapper doesn't limit your SQL - write any query you need:
+
+```kotlin
+data class UserStats(val name: String, val orderCount: Int, val totalSpent: Double)
+
+val stats = connection.query<UserStats>(
+    """
+    SELECT u.name, 
+           COUNT(o.id) as order_count,
+           COALESCE(SUM(o.total), 0) as total_spent
+    FROM users u
+    LEFT JOIN orders o ON u.id = o.user_id
+    WHERE u.created_at > :since
+    GROUP BY u.id, u.name
+    HAVING COUNT(o.id) > :min_orders
+    ORDER BY total_spent DESC
+    """,
+    "since" to LocalDate.now().minusMonths(6),
+    "min_orders" to 5
+)
+```
+
+## Execute Operations
+
+### Basic DML
+
+```kotlin
+// Insert
+val rowsAffected = connection.execute(
+    "INSERT INTO users(name, email) VALUES(:name, :email)",
+    "name" to "John Doe",
+    "email" to "john@example.com"
+)
+
+// Update
+connection.execute(
+    "UPDATE users SET email = :email WHERE id = :id",
+    "email" to "newemail@example.com",
+    "id" to 123
+)
+
+// Delete
+connection.execute(
+    "DELETE FROM users WHERE id = :id",
+    "id" to 123
+)
+```
+
+### Execute with DTOs
+
+Pass entire objects to execute functions:
+
+```kotlin
+data class User(val id: Int?, val name: String, val email: String, val age: Int)
+
+val user = User(null, "Jane Smith", "jane@example.com", 25)
+
+connection.execute(
+    "INSERT INTO users(name, email, age) VALUES(:name, :email, :age)",
+    user,
+    "name" to User::name,
+    "email" to User::email,
+    "age" to User::age
+)
+```
+
+### Bulk Operations
+
+For bulk inserts or updates, use `executeAll()`:
+
+```kotlin
+val users = listOf(
+    User(null, "User 1", "user1@example.com", 25),
+    User(null, "User 2", "user2@example.com", 30),
+    User(null, "User 3", "user3@example.com", 35)
+)
+
+val results = connection.executeAll(
+    "INSERT INTO users(name, email, age) VALUES(:name, :email, :age)",
+    users,
+    "name" to User::name,
+    "email" to User::email,
+    "age" to User::age
+)
+// results is IntArray with affected rows for each execution
+```
+
+## Auto-Mapping
+
+Kapper automatically maps result sets to your data classes by matching column names to constructor parameters:
+
+```kotlin
+data class Product(
+    val id: Long,
+    val name: String,
+    val price: BigDecimal,
+    val categoryId: Long
+)
+
+// Automatically maps columns: id, name, price, category_id
+val products = connection.query<Product>(
+    "SELECT id, name, price, category_id FROM products"
+)
+```
+
+### Handling Mismatched Names
+
+Use column aliases when database columns don't match your property names:
+
+```kotlin
+data class ProductView(val id: Long, val productName: String, val cost: BigDecimal)
+
+val products = connection.query<ProductView>(
+    "SELECT id, name as product_name, price as cost FROM products"
+)
+```
+
+### Default Values and Nullables
+
+Kapper handles default values and nullable fields gracefully:
+
+```kotlin
+data class User(
+    val id: Long,
+    val name: String,
+    val email: String? = null,    // Nullable - will be null if column is missing/null
+    val status: String = "active" // Default value used if column is missing
+)
+```
+
+## Error Handling
+
+```kotlin
+try {
+    val user = connection.querySingle<User>(
+        "SELECT * FROM users WHERE id = :id",
+        "id" to 999
+    )
+    // Handle case where user is null
+    if (user == null) {
+        println("User not found")
+    }
+} catch (e: SQLException) {
+    println("Database error: ${e.message}")
+} catch (e: KapperMappingException) {
+    println("Mapping error: ${e.message}")
+}
+```
+
+## Resource Ownership and Threading
+
+Kapper is a thin layer over JDBC, so it follows JDBC's ownership rules rather than hiding them.
+
+### Who closes what
+
+- **The connection is yours.** Kapper never closes a `Connection` you pass to `query()`, `querySingle()`, `execute()`, `executeAll()`, `executeReturning()` or `withTransaction()`. Close it yourself, ideally with `use`:
+
+  ```kotlin
+  dataSource.connection.use { connection ->
+      val users = connection.query<User>("SELECT * FROM users")
+  }
+  ```
+
+- **Kapper closes the statements and result sets it creates.** Every `query()`, `querySingle()`, `execute()`, `executeAll()` and `executeReturning()` call prepares its own statement, consumes the result set and closes both before returning. You never need to close them yourself.
+
+- **The `DataSource` helpers own the connection they create.** `DataSource.withTransaction { }` opens a connection and closes it when the block finishes.
+
+When you supply a custom mapper lambda, the `ResultSet` it receives is only valid for the duration of the call. Do not retain it or use it after the mapper returns.
+
+### Threading
+
+A JDBC `Connection` is not thread-safe. Do not share one connection across threads, and do not run concurrent queries on the same connection. Give each thread its own connection — a connection pool such as HikariCP makes this cheap.
+
+## Chunked batch execution
+
+Pass a positive `batchSize` to flush large input iterables in bounded chunks. The returned `LongArray` holds the JDBC update counts in input order. Use a transaction when all chunks must commit together.
+
+```kotlin
+val names = listOf("Ada", "Grace")
+val counts = connection.executeAll("INSERT INTO users(name) VALUES (:name)", names, 500, "name" to { it })
+```
+
+## Next Steps
+
+- Explore [Transactions](./transactions.md) for multi-operation consistency
+- See [Database Support](./database-support.md) for database-specific features
+- Read [Coroutines Support](./coroutines.md) for the coroutine threading model
+
+## Queries
+
+# Queries
+
+Kapper provides a simple yet powerful API for executing SQL queries and mapping results to Kotlin objects.
+This guide covers all aspects of querying with Kapper.
+
+## Basic Query Operations
+
+### The `query()` Function
+
+The `query()` function executes a SELECT statement and returns a list of mapped objects:
+
+```kotlin
+data class User(val id: Long, val name: String, val email: String)
+
+// Basic query
+val users = connection.query<User>("SELECT * FROM users")
+
+// Query with parameters
+val activeUsers = connection.query<User>(
+    "SELECT * FROM users WHERE active = :active",
+    "active" to true
+)
+```
+
+### The `querySingle()` Function
+
+Use `querySingle()` when you expect at most one result:
+
+```kotlin
+// Returns User or null if not found
+val user = connection.querySingle<User>(
+    "SELECT * FROM users WHERE id = :id",
+    "id" to 123
+)
+
+// Count query
+val userCount = connection.querySingle<Int>(
+    "SELECT COUNT(*) FROM users WHERE active = :active",
+    "active" to true
+) ?: 0
+```
+
+## Parameter Binding
+
+Kapper supports parameter binding through named parameters:
+
+```kotlin
+val users = connection.query<User>(
+    "SELECT * FROM users WHERE age > :min_age AND city = :city",
+    "min_age" to 18,
+    "city" to "New York"
+)
+```
+
+### Array Parameters
+
+Pass arrays (as `List<T>`) to queries on PostgreSQL and DuckDB:
+
+```kotlin
+val userIds = listOf(1, 2, 3, 4, 5)
+
+val users = connection.query<User>(
+    "SELECT * FROM users WHERE id = ANY(:ids)",
+    "ids" to userIds
+)
+
+val tags = listOf("featured", "sale", "new")
+val products = connection.query<Product>(
+    "SELECT * FROM products WHERE tags && :tags",
+    "tags" to tags
+)
+```
+
+**Important:**
+- Arrays are only supported on PostgreSQL and DuckDB
+- Cannot pass empty lists (element type cannot be inferred)
+- Use `List<Int>`, `List<String>`, etc., not primitive arrays like `IntArray`
+- See [Array Types](./mapping.md#array-types) for supported element types
+
+## Complex Queries
+
+Kapper doesn't limit your SQL capabilities.
+For example:
+
+### Joins and Aggregations
+
+```kotlin
+data class UserWithStats(
+    val id: Long,
+    val name: String,
+    val email: String,
+    val orderCount: Int,
+    val totalSpent: Double
+)
+
+val userStats = connection.query<UserWithStats>("""
+    SELECT 
+        u.id,
+        u.name,
+        u.email,
+        COUNT(o.id) as order_count,
+        COALESCE(SUM(o.total), 0) as total_spent
+    FROM users u
+    LEFT JOIN orders o ON u.id = o.user_id
+    WHERE u.created_at > :since
+    GROUP BY u.id, u.name, u.email
+    HAVING COUNT(o.id) > :min_orders
+    ORDER BY total_spent DESC
+    LIMIT :limit
+""", 
+    "since" to LocalDate.now().minusMonths(6),
+    "min_orders" to 5,
+    "limit" to 100
+)
+```
+
+### Window Functions
+
+```kotlin
+data class UserRanking(
+    val id: Long,
+    val name: String,
+    val score: Int,
+    val rank: Int
+)
+
+val rankings = connection.query<UserRanking>("""
+    SELECT 
+        id,
+        name,
+        score,
+        RANK() OVER (ORDER BY score DESC) as rank
+    FROM users
+    WHERE score > 0
+    ORDER BY rank
+""")
+```
+
+### Common Table Expressions (CTEs)
+
+```kotlin
+data class CategorySales(
+    val category: String,
+    val totalSales: Double,
+    val avgOrderValue: Double
+)
+
+val categorySales = connection.query<CategorySales>("""
+    WITH order_totals AS (
+        SELECT 
+            p.category,
+            o.total
+        FROM orders o
+        JOIN order_items oi ON o.id = oi.order_id
+        JOIN products p ON oi.product_id = p.id
+        WHERE o.created_at >= :start_date
+    )
+    SELECT 
+        category,
+        SUM(total) as total_sales,
+        AVG(total) as avg_order_value
+    FROM order_totals
+    GROUP BY category
+    ORDER BY total_sales DESC
+""", "start_date" to startDate)
+```
+
+## Custom Result Mapping
+
+### Manual Row Mapping
+
+Read named columns through a row mapper.
+
+### Custom mapper
+
+Map a row by hand with the Row abstraction.
+
+```kotlin
+fun userNames(connection: Connection): List<String> =
+    connection.queryRows("SELECT name FROM users") { row -> row.resultSet.getString("name") }
+```
+
+### Database-generated keys
+
+When the driver supports JDBC generated keys, use `executeGeneratedKeys` to read its key result set. Column labels and types depend on the driver.
+
+```kotlin
+val ids = connection.executeGeneratedKeys("INSERT INTO users(name) VALUES (:name)", "name" to "Ada") {
+    it.resultSet.getLong(1)
+}
+```
+
+### Streaming rows
+
+Consume the sequence inside the callback. Kapper closes its statement and result set when the callback exits, including after a partial read. Pass a positive `fetchSize` to request incremental fetching from drivers that support it. PostgreSQL also requires an open transaction with auto-commit disabled.
+
+### Streaming
+
+Stream a large result set as a Sequence.
+
+```kotlin
+fun firstUserName(connection: Connection): String? =
+    connection.withQuerySequence("SELECT name FROM users ORDER BY id", mapper = { it.resultSet.getString("name") }) { names ->
+        names.firstOrNull()
+    }
+```
+
+### Scalar Results
+
+Query a supported scalar type when the result has exactly one column. SQL NULL maps to
+`Optional.empty()` for an `Optional<T>` target. Other scalar targets raise a mapping error.
+
+```kotlin
+val userEmails = connection.query<String>("SELECT email FROM users WHERE active = true AND email IS NOT NULL")
+
+val orderTotals = connection.query<BigDecimal>(
+    "SELECT total FROM orders WHERE user_id = :userId",
+    "userId" to 123
+)
+```
+
+Use `queryScalar<T>()` for a list of values or `querySingleValue<T>()` for at most one row.
+`querySingleValue<T>()` returns null when the result has no rows.
+
+See the [scalar query snippet](snippets.md#select-a-scalar).
+
+### Map Results
+
+Use `query<Map<String, Any?>>()` to get each row keyed by its JDBC column labels. Values come from
+the driver's `getObject()`, including nulls. Give duplicate labels distinct SQL aliases to keep
+both values.
+
+```kotlin
+val rows = connection.query<Map<String, Any?>>("SELECT id, name, email FROM users")
+```
+
+See [mapping](mapping.md) for more detail and more advanced mapping support.
+
+## DML Statements that Return Records
+
+Some databases support DML statements (INSERT, UPDATE, DELETE) that return the affected records.
+Kapper provides `executeReturning()` for this pattern, which executes the statement and maps the returned rows — without the fragility of routing DML through a query function.
+
+> **Note:** Support for this feature varies by database. Check your database's documentation to confirm support and syntax.
+
+### Basic Usage
+
+```kotlin
+data class User(val id: Long, val name: String, val email: String)
+
+val inserted: List<User> = connection.executeReturning<User>(
+    "INSERT INTO users(id, name, email) VALUES(:id, :name, :email) RETURNING id, name, email",
+    "id" to 1L,
+    "name" to "Alice",
+    "email" to "alice@example.com"
+)
+```
+
+### Object-Based Parameters
+
+Pass an object along with argument mappers, the same way as `execute()`:
+
+```kotlin
+data class User(val id: Long, val name: String, val email: String)
+
+val user = User(id = 1L, name = "Alice", email = "alice@example.com")
+val updated: List<User> = connection.executeReturning(
+    "UPDATE users SET email = :email WHERE id = :id RETURNING id, name, email",
+    obj = user,
+    "id" to User::id,
+    "email" to User::email
+)
+```
+
+### Different Argument and Return Types
+
+The argument object type and returned row type can differ — for example passing a request object and receiving a domain model result:
+
+```kotlin
+data class CreateUserRequest(val name: String, val email: String)
+data class User(val id: Long, val name: String, val email: String)
+
+val request = CreateUserRequest(name = "Alice", email = "alice@example.com")
+val created: List<User> = connection.executeReturning<User, CreateUserRequest>(
+    "INSERT INTO users(name, email) VALUES(:name, :email) RETURNING id, name, email",
+    obj = request,
+    "name" to CreateUserRequest::name,
+    "email" to CreateUserRequest::email
+)
+```
+
+### Custom Mapper
+
+Use a custom mapper for full control over result mapping:
+
+```kotlin
+val names: List<String> = connection.executeReturning(
+    "INSERT INTO users(id, name, email) VALUES(:id, :name, :email) RETURNING name",
+    mapper = { rs, _ -> rs.getString("name") },
+    "id" to 1L,
+    "name" to "Alice",
+    "email" to "alice@example.com"
+)
+```
+
+### Java API
+
+```java
+List<User> result = Kapper.getInstance().executeReturning(
+    User.class,
+    connection,
+    "INSERT INTO users(name, email) VALUES(:name, :email) RETURNING id, name, email",
+    Map.of("name", "Alice", "email", "alice@example.com")
+);
+```
+
+## Error Handling
+
+```kotlin
+try {
+    val users = connection.query<User>(
+        "SELECT * FROM users WHERE department_id = :deptId",
+        "deptId" to departmentId
+    )
+    
+    if (users.isEmpty()) {
+        logger.info("No users found for department $departmentId")
+    }
+    
+} catch (e: SQLException) {
+    logger.error("Database error while querying users", e)
+    // Handle database errors
+} catch (e: KapperMappingException) {
+    logger.error("Mapping error while processing user results", e)
+    // Handle mapping errors
+}
+```
+
+## Next Steps
+
+- Learn about [Object Mapping](./mapping.md) for advanced mapping scenarios
+- Explore [Transactions](./transactions.md) for consistent multi-query operations
+- Check out [Performance Tuning](./performance-tuning.md) for optimization strategies
+
+## Mapping
+
+# Object Mapping
+
+Kapper provides automatic object mapping from SQL result sets to Kotlin data classes and Java records.
+This guide covers how mapping works and how to customize it for complex scenarios.
+
+## How Auto-Mapping Works
+
+Kapper uses reflection to map database columns to constructor parameters by matching names:
+
+```kotlin
+data class User(
+    val id: Long,           // Maps to "id" column
+    val name: String,       // Maps to "name" column  
+    val email: String?,     // Maps to "email" column (nullable)
+    val createdAt: Instant  // Maps to "created_at" column (snake_case conversion)
+)
+
+// Auto-mapping in action
+val users = connection.query<User>("SELECT id, name, email, created_at FROM users")
+```
+
+### Column Name Matching
+
+Kapper automatically handles different naming conventions:
+
+```kotlin
+data class Product(
+    val id: Long,           // Matches: "id"
+    val productName: String, // Matches: "product_name", "productname", "PRODUCT_NAME"
+    val categoryId: Long    // Matches: "category_id", "categoryid", "CATEGORY_ID"
+)
+```
+
+## Type Mappings
+
+### Primitive Types
+
+The following scalar mappings run against SQLite in integration tests.
+
+| SQLite column | Kotlin/JVM target |
+| --- | --- |
+| INTEGER | `java.lang.Integer` |
+| BIGINT | `java.lang.Long` |
+| REAL | `java.lang.Double` |
+| TEXT | `java.lang.String` |
+| TEXT | `java.util.UUID` |
+| TEXT | `java.time.Duration` |
+| TEXT | `java.time.Period` |
+| TEXT | `java.time.Year` |
+| TEXT | `java.time.YearMonth` |
+| TIME | `java.time.OffsetTime` |
+| TIMESTAMP | `java.time.OffsetDateTime` |
+| TEXT | `java.time.ZonedDateTime` |
+| REAL | `java.math.BigInteger` |
+| TEXT | `java.math.BigInteger` |
+| BLOB | `byte[]` |
+
+Common constructor targets include the following types.
+
+```kotlin
+data class DataTypes(
+    // Numeric types
+    val smallInt: Short,
+    val integer: Int,
+    val bigInt: Long,
+    val decimal: BigDecimal,
+    val real: Float,
+    val double: Double,
+    
+    // String types
+    val varchar: String,
+    val char: String,
+    val text: String,
+    
+    // Boolean type
+    val active: Boolean,
+    
+    // Date/time types
+    val date: LocalDate,
+    val time: LocalTime,
+    val timestamp: LocalDateTime,
+    val timestampWithZone: Instant,
+    val utcTimestamp: Instant,
+    
+    // Binary data
+    val data: ByteArray
+)
+```
+
+### Nullable Types
+
+Mark properties as nullable to handle NULL database values:
+
+```kotlin
+data class User(
+    val id: Long,                    // Required field
+    val name: String,                // Required field
+    val email: String? = null,       // Optional with default
+    val age: Int? = null,            // Optional
+    val lastLogin: Instant? = null   // Optional timestamp
+)
+```
+
+### Enum Mappings
+
+Kapper reads enum constant names case-insensitively from text columns and binds enum parameters
+using their declared names. If the value is unknown, the mapping error names the column and lists
+the valid constants.
+
+See the [enum property snippet](snippets.md#enum-property).
+
+### UUID Support
+
+```kotlin
+import java.util.UUID
+
+data class Entity(
+    val id: UUID,            // Automatically mapped from UUID columns
+    val parentId: UUID?,     // Nullable UUID
+    val externalId: String   // String representation of UUID
+)
+```
+
+### Array Types
+
+Kapper supports SQL array types for PostgreSQL and DuckDB:
+
+```kotlin
+data class UserPreferences(
+    val id: Long,
+    val tags: List<String>,           // String array
+    val scores: List<Int>,            // Integer array
+    val prices: List<BigDecimal>,     // Decimal array
+    val ids: List<Long>,              // Long array
+    val active: List<Boolean>,        // Boolean array
+    val optionalTags: List<String>?   // Nullable array
+)
+
+val users = connection.query<UserPreferences>(
+    "SELECT id, tags, scores, prices, ids, active, optional_tags FROM users"
+)
+```
+
+**Supported element types:**
+- PostgreSQL: Int, Long, Short, Float, Double, Boolean, String, BigDecimal, UUID
+- DuckDB: Int, Long, Short, Float, Double, Boolean, String, BigDecimal
+
+**Array parameter binding** (for queries):
+
+```kotlin
+val userIds = listOf(1L, 2L, 3L)
+
+val users = connection.query<User>(
+    "SELECT * FROM users WHERE id = ANY(:ids)",
+    "ids" to userIds
+)
+```
+
+**Limitations:**
+- Nested/multi-dimensional arrays are not supported
+- Primitive Kotlin arrays (IntArray, LongArray) are not supported as parameters - use `List<Int>`, `List<Long>` instead
+- Empty or all-null collections cannot be passed as parameters (the SQL element type cannot be inferred at runtime)
+- Arrays with null elements are supported for reading and writing, as long as at least one element is non-null
+- Null arrays map to null
+- Other databases (MySQL, SQLite, Oracle, MSSQL) do not support arrays - passing a List parameter will throw KapperUnsupportedOperationException
+
+### Additional types
+
+Kapper maps `BigInteger` through SQL numeric values. Use an exact numeric column with enough
+precision for the values you store. It binds `OffsetDateTime` and `OffsetTime` as JDBC objects
+and reads them from timezone-aware columns through the driver. SQLite uses ISO text for offset
+types. Drivers may normalise offsets for timezone-aware columns.
+
+Store `ZonedDateTime`, `Duration`, `Period`, `Year`, `YearMonth` and `kotlin.time.Instant` as ISO
+text for round-trips. A timezone-aware SQL timestamp can also map to `ZonedDateTime` with the
+offset the driver returns. Kapper supports both `java.util.UUID` and `kotlin.uuid.Uuid`.
+
+Kotlin value classes use their underlying value for binding and mapping. An `Optional<T>` property
+wraps the mapped value and becomes `Optional.empty()` for SQL NULL. An empty optional binds SQL NULL.
+
+### Database-specific types
+
+PostgreSQL `json` and `jsonb` read as strings. To bind a JSON string into a `jsonb` column, cast the
+parameter in SQL, for example `CAST(:preferences AS jsonb)`. The `vector` type reads as `FloatArray`
+or a `List<Float>` property.
+
+See the [jsonb column snippet](snippets.md#jsonb-column).
+
+### Custom converters
+
+Use a `Converter<T>` to convert JDBC values to and from an application type.
+
+```kotlin
+import net.samyn.kapper.Converter
+import net.samyn.kapper.Kapper
+
+data class CustomerCode(val value: String)
+
+val kapper = Kapper.createInstance()
+kapper.converterRegistry.register(CustomerCode::class, object : Converter<CustomerCode> {
+    override fun read(value: Any) = CustomerCode(value.toString())
+    override fun write(value: CustomerCode) = value.value
+})
+```
+
+Use the same `kapper` instance for queries and writes. Register with `Kapper.converterRegistry` to
+use a converter with the `Connection` extensions. Pass `jdbcTypeName` to limit a converter's reads
+to a database type such as a vendor-specific type exposed through `JDBCType.OTHER`. For unhandled
+vendor types, the converter receives the driver's `ResultSet.getObject()` value. Use `unregister`
+or `clear` to remove registrations.
+
+### kotlinx-datetime
+
+Add the optional module when your models use kotlinx-datetime.
+
+```kotlin
+dependencies {
+    implementation("net.samyn:kapper-datetime:%kapper_version%")
+}
+```
+
+Register the converters on the Kapper instance that runs your queries. Use `Kapper.instance`
+for the `Connection` extension functions.
+
+```kotlin
+import net.samyn.kapper.Kapper
+import net.samyn.kapper.datetime.registerKotlinxDateTimeConverters
+
+Kapper.instance.converterRegistry.registerKotlinxDateTimeConverters()
+```
+
+| kotlinx-datetime type | SQL representation |
+|---|---|
+| `LocalDate` | `DATE` or ISO date text |
+| `LocalTime` | `TIME` or ISO time text |
+| `LocalDateTime` | `TIMESTAMP` or ISO date-time text |
+| `DatePeriod` | ISO period text |
+| `YearMonth` | ISO year and month text |
+| `TimeZone` | Zone ID text |
+| `FixedOffsetTimeZone`, `UtcOffset` | UTC offset text |
+
+The local date and time converters bind through Kapper's JDBC temporal bindings. When storing
+these values in text columns, use an explicit SQL cast if your database requires one. Kapper
+supports `kotlin.time.Instant` directly.
+
+## Strict mode
+
+Create a strict instance with `Kapper.createInstance(strict = true)` and call its query and
+execute methods. The `Connection` extensions use the default Kapper instance, which leaves
+strict mode off.
+
+A strict instance rejects unbound named SQL parameters. Automatic data class and record mapping
+also rejects duplicate or unmatched column labels and missing columns that would use a Kotlin
+constructor default. Custom mappers control their own column handling.
+
+## Advanced Mapping Techniques
+
+### Using Column Aliases
+
+When column names don't match property names, use SQL aliases:
+
+```kotlin
+data class UserSummary(
+    val id: Long,
+    val fullName: String,    // Use alias to match this property
+    val emailAddress: String // Use alias to match this property
+)
+
+val summaries = connection.query<UserSummary>("""
+    SELECT 
+        id,
+        CONCAT(first_name, ' ', last_name) as full_name,
+        email as email_address
+    FROM users
+""")
+```
+
+### Default Values
+
+Properties with default values are used when columns are missing:
+
+```kotlin
+data class User(
+    val id: Long,
+    val name: String,
+    val status: String = "ACTIVE",      // Default when column missing
+    val createdAt: Instant = Instant.now(), // Default timestamp
+    val settings: Map<String, String> = emptyMap() // Default collection
+)
+```
+
+### Data Classes with Multiple Constructors
+
+Primary constructor is used for mapping:
+
+```kotlin
+data class User(
+    val id: Long,
+    val name: String,
+    val email: String
+) {
+    // Secondary constructors won't be used for mapping
+    constructor(name: String, email: String) : this(0, name, email)
+}
+```
+
+## Custom Mappers
+
+For complex mapping scenarios, implement custom mappers:
+
+### Simple Custom Mapper
+
+```kotlin
+// Custom type that needs special handling
+data class Money(val amount: BigDecimal, val currency: String) {
+    override fun toString() = "$amount $currency"
+    
+    companion object {
+        fun parse(value: String): Money {
+            val parts = value.split(" ")
+            return Money(BigDecimal(parts[0]), parts[1])
+        }
+    }
+}
+
+// Register custom mapper
+Kapper.mapperRegistry.registerIfAbsent<Money> { rs, index ->
+    val value = rs.getString(index)
+    if (value != null) Money.parse(value) else null
+}
+
+data class Order(
+    val id: Long,
+    val amount: Money,  // Now uses custom mapper
+    val currency: String
+)
+```
+
+Mappers can be defined as lambda functions as per above example, or, if preferred, using a self-contained, easily unit-testable, function:
+
+```kotlin
+class MoneyMapper : Mapper<Money> {
+    override fun createInstance(
+        resultSet: ResultSet,
+        fields: Map<String, Field>,
+    ) : Money? {
+        val value = resultSet.getString("amount")
+        return if (value != null) Money.parse(value) else null
+    }
+}
+
+Kapper.mapperRegistry.registerIfAbsent<Money>(MoneyMapper())
+```
+
+### Complex Object Mapper
+
+Mappers can be used to map complex objects
+
+```kotlin
+data class Address(
+    val street: String,
+    val city: String,
+    val zipCode: String,
+    val country: String
+)
+
+data class User(
+    val id: Long,
+    val name: String,
+    val address: Address  // Embedded object
+)
+
+// Custom mapper for embedded address
+Kapper.mapperRegistry.registerIfAbsent<User> { rs, startIndex ->
+    val address = Address(
+        street = rs.getString("street"),
+        city = rs.getString("city"),
+        zipCode = rs.getString("zip_code"),
+        country = rs.getString("country")
+    )
+    User(
+        rs.getLong("id"),
+        rs.getString("name"),
+        address
+    )
+}
+```
+
+## Java Records Support
+
+Kapper has excellent support for Java Records:
+
+```java
+public record User(
+    Long id,
+    String name, 
+    String email,
+    @Nullable Instant createdAt  // Nullable annotation supported
+) {}
+
+public record Product(
+    Long id,
+    String name,
+    BigDecimal price
+) {
+    // Compact constructor for validation
+    public Product {
+        if (price.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Price cannot be negative");
+        }
+    }
+}
+```
+
+## Mapping Performance
+
+### Mapper Caching
+
+Kapper automatically caches mapper instances:
+
+```kotlin
+// First call creates and caches mapper
+val users1 = connection.query<User>("SELECT * FROM users")
+
+// Subsequent calls reuse cached mapper (faster)
+val users2 = connection.query<User>("SELECT * FROM users WHERE active = true")
+```
+
+### Manual Mapping for Hot Paths
+
+Kapper's auto-mapping is fast, but for maximum performance in critical paths, use manual mappers:
+
+```kotlin
+// Fastest: Manual row mapping, avoiding reflection
+val users = connection.query("SELECT id, name, email FROM users") { rs, _ ->
+    User(
+        id = rs.getLong(1),      // By index is fastest
+        name = rs.getString(2),
+        email = rs.getString(3)
+    )
+}
+```
+
+## Next Steps
+
+- Explore [Queries](./queries.md) for advanced query patterns  
+- See [Transactions](./transactions.md) for managing database transactions
+- Check [Performance Tuning](./performance-tuning.md) for optimization tips
+
+## Transactions
+
+# Transaction Management
+
+Kapper provides simple transaction handling using the `withTransaction` extension function.
+
+## Basic Transactions
+
+```kotlin
+dataSource.withTransaction { connection ->
+    // All operations in this block are part of a single transaction
+    connection.execute("INSERT INTO users (name) VALUES (:name)", "name" to "Alice")
+    connection.execute(
+        "INSERT INTO posts (user_id, title) VALUES (:userId, :title)",
+        "userId" to 1, "title" to "My Post"
+    )
+    // Transaction is automatically committed if no exceptions are thrown
+}
+```
+
+## Manual Transaction Control
+
+The above is simply _syntax sugar_ for the code below.
+Kapper cuts down on boilerplate code, but doesn't stand in the way when full control is desired.
+
+```kotlin
+connection.use { conn ->
+    try {
+        conn.autoCommit = false
+
+        conn.execute("INSERT INTO users (name) VALUES (:name)", "name" to "Bob")
+        conn.execute(
+            "INSERT INTO posts (user_id, title) VALUES (:userId, :title)",
+            "userId" to 2, "title" to "Another Post"
+        )
+
+        conn.commit()
+    } catch (e: SQLException) {
+        conn.rollback()
+        throw e
+    }
+}
+```
+
+## With Coroutines
+
+When using [coroutines](coroutines.md), transactions work seamlessly:
+
+```kotlin
+dataSource.withConnection { connection ->
+    connection.withTransaction {
+        // Suspendable operations within a transaction
+        val user = connection.querySingle<User>("SELECT * FROM users WHERE id = :id", "id" to 1)
+        connection.execute("UPDATE users SET last_seen = NOW() WHERE id = :id", "id" to user.id)
+    }
+}
+```
+
+## Nested Transactions
+
+Kapper follows standard JDBC behaviour for nested transactions.
+Be aware that most databases don't support true nested transactions.
+
+## Error Handling
+
+Transactions are automatically rolled back when exceptions are thrown:
+
+```kotlin
+dataSource.withTransaction { connection ->
+    connection.execute("INSERT INTO users (name) VALUES (:name)", "name" to "Charlie")
+
+    if (someCondition) {
+        throw IllegalStateException("Rolling back transaction")
+    }
+
+    // This line won't be reached, transaction will be rolled back
+    connection.execute(
+        "INSERT INTO posts (user_id, title) VALUES (:userId, :title)",
+        "userId" to 3, "title" to "Post"
+    )
+}
+```
+
+## Next Steps
+
+- [Coroutines](./coroutines.md) - Using transactions with coroutines
+- [API Reference](../api/kapper/) - Complete API documentation
+
+## Snippets
+
+# Snippets
+
+One blessed way to do each common task. Generated from compiled code; do not edit by hand.
+
+## Setup
+
+The types and imports the snippets below rely on.
+
+```kotlin
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import java.sql.Connection
+import java.time.Instant
+import java.util.UUID
+import javax.sql.DataSource
+import kotlinx.coroutines.flow.collect
+import net.samyn.kapper.KapperMappingException
+import net.samyn.kapper.coroutines.queryAsFlow
+import net.samyn.kapper.coroutines.withConnection
+import net.samyn.kapper.execute
+import net.samyn.kapper.executeAll
+import net.samyn.kapper.executeReturning
+import net.samyn.kapper.query
+import net.samyn.kapper.queryRows
+import net.samyn.kapper.querySingle
+import net.samyn.kapper.querySingleValue
+import net.samyn.kapper.test.InMemoryDatabase
+import net.samyn.kapper.withQuerySequence
+
+data class User(
+    val id: UUID,
+    val name: String,
+    val email: String?,
+    val status: String,
+    val createdAt: Instant,
+)
+
+data class UserWithOrders(
+    val id: UUID,
+    val name: String,
+    val orderCount: Int,
+)
+```
+
+## Select many rows
+
+Map a result set to a list of data classes.
+
+```kotlin
+fun selectMany(
+    connection: Connection,
+    minAge: Int,
+): List<User> =
+    connection.query<User>(
+        "SELECT id, name, email, status, created_at FROM users WHERE age > :age",
+        "age" to minAge,
+    )
+```
+
+## Select one row
+
+Return a single row, or null if none.
+
+```kotlin
+fun selectOne(
+    connection: Connection,
+    id: UUID,
+): User? =
+    connection.querySingle<User>(
+        "SELECT id, name, email, status, created_at FROM users WHERE id = :id",
+        "id" to id,
+    )
+```
+
+## Select a scalar
+
+Map a single-column result to a scalar type.
+
+```kotlin
+fun countUsers(connection: Connection): Long? = connection.querySingleValue<Long>("SELECT COUNT(*) FROM users")
+```
+
+## Join
+
+Map a joined result set to a flat DTO.
+
+```kotlin
+fun selectUsersWithOrderCount(connection: Connection): List<UserWithOrders> =
+    connection.query<UserWithOrders>(
+        """
+        SELECT u.id, u.name, COUNT(o.id) AS order_count
+        FROM users u
+        LEFT JOIN orders o ON o.user_id = u.id
+        GROUP BY u.id, u.name
+        """.trimIndent(),
+    )
+```
+
+## Streaming
+
+Stream a large result set as a Sequence.
+
+```kotlin
+fun firstUserName(connection: Connection): String? =
+    connection.withQuerySequence("SELECT name FROM users ORDER BY id", mapper = { it.resultSet.getString("name") }) { names ->
+        names.firstOrNull()
+    }
+```
+
+## Insert
+
+Insert a row and return the affected count.
+
+```kotlin
+fun insert(
+    connection: Connection,
+    user: User,
+): Int =
+    connection.execute(
+        "INSERT INTO users(id, name, email, status, created_at) VALUES(:id, :name, :email, :status, :createdAt)",
+        "id" to user.id,
+        "name" to user.name,
+        "email" to user.email,
+        "status" to user.status,
+        "createdAt" to user.createdAt,
+    )
+```
+
+## Insert and return the id
+
+Insert a row and read back the generated id.
+
+```kotlin
+fun insertReturningId(
+    connection: Connection,
+    name: String,
+): UUID =
+    connection.executeReturning(
+        "INSERT INTO users(name) VALUES(:name) RETURNING id",
+        mapper = { rs, _ -> rs.getObject("id", UUID::class.java) },
+        "name" to name,
+    ).single()
+```
+
+## Update
+
+Update a row.
+
+```kotlin
+fun rename(
+    connection: Connection,
+    id: UUID,
+    name: String,
+): Int = connection.execute("UPDATE users SET name = :name WHERE id = :id", "name" to name, "id" to id)
+```
+
+## Delete
+
+Delete a row.
+
+```kotlin
+fun delete(
+    connection: Connection,
+    id: UUID,
+): Int = connection.execute("DELETE FROM users WHERE id = :id", "id" to id)
+```
+
+## Batch insert
+
+Insert many rows in one JDBC batch.
+
+```kotlin
+fun batchInsert(
+    connection: Connection,
+    users: List<User>,
+): IntArray =
+    connection.executeAll(
+        "INSERT INTO users(id, name, email, status, created_at) VALUES(:id, :name, :email, :status, :createdAt)",
+        users,
+        "id" to User::id,
+        "name" to User::name,
+        "email" to User::email,
+        "status" to User::status,
+        "createdAt" to User::createdAt,
+    )
+```
+
+## Enum property
+
+Map a VARCHAR column to an enum property.
+
+```kotlin
+enum class UserStatus { ACTIVE, INACTIVE }
+
+data class UserStatusRow(val name: String, val status: UserStatus)
+
+fun selectUserStatuses(connection: Connection): List<UserStatusRow> = connection.query<UserStatusRow>("SELECT name, status FROM users")
+```
+
+## Nullable column
+
+Map a NULL column to a nullable property.
+
+```kotlin
+// email is nullable; a NULL column maps to null.
+fun selectNullable(connection: Connection): List<User> = connection.query<User>("SELECT id, name, email, status, created_at FROM users")
+```
+
+## Custom mapper
+
+Map a row by hand with the Row abstraction.
+
+```kotlin
+fun userNames(connection: Connection): List<String> =
+    connection.queryRows("SELECT name FROM users") { row -> row.resultSet.getString("name") }
+```
+
+## jsonb column
+
+Map a PostgreSQL jsonb column to String.
+
+```kotlin
+data class UserPreferences(val preferences: String)
+
+fun selectUserPreferences(connection: Connection): List<UserPreferences> =
+    connection.query<UserPreferences>("SELECT preferences FROM users")
+```
+
+## Coroutines
+
+Run a query on a coroutine dispatcher.
+
+```kotlin
+suspend fun listUsers(dataSource: DataSource): List<User> =
+    dataSource.withConnection { connection ->
+        connection.query<User>("SELECT id, name, email, status, created_at FROM users")
+    }
+```
+
+## Flow
+
+Stream results as a cold Flow.
+
+```kotlin
+suspend fun streamUsers(
+    dataSource: DataSource,
+    onUser: suspend (User) -> Unit,
+) = dataSource.withConnection { connection ->
+    // queryAsFlow is cold: the query runs when the flow is collected,
+    // and the connection stays open for the duration of the collection.
+    connection.queryAsFlow<User>("SELECT id, name, email, status, created_at FROM users")
+        .collect { onUser(it) }
+}
+```
+
+## Connection setup
+
+Create a pooled DataSource.
+
+```kotlin
+fun dataSource(
+    url: String,
+    user: String,
+    secret: String,
+): DataSource =
+    HikariDataSource(
+        HikariConfig().apply {
+            jdbcUrl = url
+            username = user
+            password = secret
+        },
+    )
+```
+
+## Error handling
+
+Handle a mapping failure.
+
+```kotlin
+fun loadUsers(dataSource: DataSource): List<User> =
+    try {
+        dataSource.connection.use {
+            it.query<User>("SELECT id, name, email, status, created_at FROM users")
+        }
+    } catch (e: KapperMappingException) {
+        // The message names the target class, the columns returned and the mismatch.
+        // Add context of your own and let it propagate rather than swallowing it.
+        throw KapperMappingException("Could not load users: ${e.message}", e)
+    }
+```
+
+## Testing
+
+Use the in-memory test harness.
+
+```kotlin
+fun userRoundTrip() {
+    data class User(val id: Int, val name: String)
+
+    InMemoryDatabase.create(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL
+        )
+        """.trimIndent(),
+    ).use { database ->
+        database.dataSource.getConnection().use { connection ->
+            connection.execute(
+                "INSERT INTO users (id, name) VALUES (:id, :name)",
+                "id" to 1,
+                "name" to "Superman",
+            )
+            val user: User? =
+                connection.querySingle<User>(
+                    "SELECT id, name FROM users WHERE name = :name",
+                    "name" to "Superman",
+                )
+            check(user == User(1, "Superman"))
+        }
+    }
+}
+```
+
+## Next Steps
+
+- Learn about [Queries](./queries.md) for the full query API
+- Explore [Mapping](./mapping.md) for mapping result sets to data classes and records
+- See [Coroutines](./coroutines.md) for running queries on a coroutine dispatcher
+
+## Coroutines
+
+# Coroutines Support
+
+Kapper provides excellent support for Kotlin coroutines through the `kapper-coroutines` module.
+
+## Quick Start
+
+Add the coroutines dependency:
+
+```kotlin
+dependencies {
+    implementation("net.samyn:kapper-coroutines:latest")
+}
+```
+
+Use the `withConnection` extension function:
+
+```kotlin
+dataSource.withConnection { connection ->
+    val heroes = connection.query<SuperHero>("SELECT * FROM super_heroes")
+    // Process heroes...
+}
+```
+
+## Detailed Guide
+
+For a comprehensive guide with examples and best practices, see our detailed blog post:
+
+**[📖 Coroutine Support in Kapper 1.1](../blog/02_coroutine_support.md)**
+
+This covers:
+- Installation and setup
+- Using `withConnection`
+- Sequential vs concurrent execution
+- Transaction handling with coroutines
+- Best practices and performance considerations
+
+## Threading and Resource Ownership
+
+The coroutine API follows the same ownership rules as the core API, with one addition: `withConnection` manages the connection for you.
+
+### `withConnection` owns the connection
+
+`DataSource.withConnection { }` opens a connection, runs your block on `Dispatchers.IO` (or a context you pass), and closes the connection when the block returns — even if the block throws or is cancelled:
+
+```kotlin
+dataSource.withConnection { connection ->
+    val heroes = connection.query<SuperHero>("SELECT * FROM super_heroes")
+    // the connection is closed for you when this block returns
+}
+```
+
+Do not let the connection escape the block. Returning it, capturing it in a longer-lived object, or launching a coroutine that outlives the block all risk using a closed connection.
+
+### `queryAsFlow` and the result set
+
+`Connection.queryAsFlow()` returns a `Flow` and closes the underlying result set (and statement) when the flow completes or is cancelled. It does **not** close the connection — you own that, so collect the flow while the connection is still open:
+
+```kotlin
+dataSource.withConnection { connection ->
+    connection.queryAsFlow<SuperHero>("SELECT * FROM super_heroes")
+        .collect { hero -> println(hero) }
+}
+```
+
+### Threading
+
+A JDBC `Connection` is not thread-safe. Do not share one connection across coroutines, and do not run concurrent queries on the same connection. `withConnection` gives each call its own connection, so the safe pattern is one connection per coroutine.
+
+The coroutine API runs blocking JDBC work on a supplied `CoroutineContext`, defaulting to `Dispatchers.IO`. If the supplied context uses the caller's dispatcher (or is `EmptyCoroutineContext`), the work can run on the caller's thread — the default simply moves it off the caller's thread in the common case:
+
+- `DataSource.withConnection { }` acquires and closes the connection on the given context.
+- `Connection.execute(...)` and `Connection.querySingle(...)` run the blocking JDBC call inside the given context.
+- `Connection.queryAsFlow(...)` applies `flowOn` with the given context, so the flow body (statement execution, result-set iteration, mapping) runs there too.
+
+Pass a different context to pin the work to a specific dispatcher, for example a dedicated single-thread executor. Close the dispatcher when you are done with it:
+
+```kotlin
+import kotlinx.coroutines.asCoroutineDispatcher
+import net.samyn.kapper.coroutines.queryAsFlow
+import java.util.concurrent.Executors
+
+Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+    connection.queryAsFlow<SuperHero>("SELECT * FROM super_heroes", context = dispatcher)
+        .collect { hero -> println(hero) }
+}
+```
+
+**Behaviour change**: previously `queryAsFlow` ran on the collector's thread. It now runs on `Dispatchers.IO` by default (or the supplied context). To keep the flow on the collecting coroutine's dispatcher, pass `context = EmptyCoroutineContext` — do not pass `currentCoroutineContext()`, because `flowOn` rejects a context that contains a `Job`.
+
+**Mapper contract**: a custom mapper must return values detached from the `ResultSet`. The flow can read ahead of the collector, so row-bound resources (streams, blobs) may already be invalid by the time the collector receives the value. Copy cursor-backed values before returning them, even when the mapper wraps them in a data class or record.
+
+### Suspending `execute` and `querySingle`
+
+`Connection.execute(...)` and `Connection.querySingle(...)` are suspending variants of the core blocking functions. They take an optional trailing `context` parameter (default `Dispatchers.IO`) and run the blocking work inside it:
+
+```kotlin
+val rowsAffected = connection.execute(
+    sql = "UPDATE users SET active = :active WHERE id = :id",
+    "active" to false,
+    "id" to 1
+)
+
+val user: User? = connection.querySingle(
+    sql = "SELECT id, name FROM users WHERE id = :id",
+    "id" to 1
+)
+```
+
+`querySingle` returns `null` when the query yields no results and throws if it yields more than one, exactly like the core function.
+
+### Cancellation
+
+When the coroutine collecting a `queryAsFlow` flow is cancelled, Kapper closes the result set and cancels the underlying statement. `queryAsFlow` sets a fetch size (1000 rows by default) so the database driver can abandon an in-flight query rather than draining the whole result set first.
+
+## API Reference
+
+For complete API documentation, see:
+- [**kapper-coroutines API Reference**](../api/kapper-coroutines/)
+
+## Next Steps
+
+- See [Transactions](./transactions.md) for coroutine transaction handling
+- Explore [Performance Tuning](./performance-tuning.md) for async operation optimisation
+- Learn about [Examples](../examples/) for real-world coroutine patterns
+
+## Performance Tuning
+
+# Performance Tuning
+
+Get the best performance from Kapper with these optimization strategies.
+
+## Connection Pooling
+
+Always use connection pooling in production:
+
+```kotlin
+val dataSource = HikariDataSource().apply {
+    jdbcUrl = "jdbc:postgresql://localhost:5432/mydb"
+    username = "user"
+    password = "password"
+    
+    // Optimize pool settings
+    maximumPoolSize = 10
+    minimumIdle = 5
+    connectionTimeout = 20000
+    idleTimeout = 300000
+    maxLifetime = 1200000
+}
+```
+
+## Query Optimization
+
+### Use Prepared Statements
+Kapper uses prepared statements by default, which provides:
+- SQL injection protection
+- Query plan caching
+- Better performance for repeated queries
+
+### Batch Operations
+Kapper supports batch updates using the `executeAll` function:
+
+```kotlin
+val users = listOf(
+    User("Alice", "alice@example.com"),
+    User("Bob", "bob@example.com"),
+    // ... more users
+)
+
+connection.executeAll(
+    "INSERT INTO users(name, email, age) VALUES(:name, :email, :age)",
+    users,
+    "name" to User::name,
+    "email" to User::email,
+)
+```
+
+## Memory Management
+
+### Close Resources
+Kapper handles resource cleanup automatically when using `connection.use { }` blocks.
+
+## Benchmarks
+
+See our comprehensive [performance benchmarks](../performance/) comparing Kapper with other ORMs.
+
+## Next Steps
+
+- [Performance Benchmarks](../performance/) - See how Kapper performs
+- [Database Support](./database-support.md) - Database-specific tips
+- [API Reference](../api/kapper/) - Complete API documentation
+
+## Database Support
+
+# Database Support
+
+Kapper extends the standard JDBC `Connection` API. Compatibility depends on the driver and how
+Kapper maps that driver’s parameters and result types. The tiers below describe the databases we test.
+
+## Support Tiers
+
+Every database we know about falls into one of three tiers:
+
+| Tier | Meaning |
+|------|---------|
+| **1 — Tested** | The full integration test suite runs against the database in CI on pushes to `main` and pull requests targeting `main` or `feature/*`. |
+| **2 — Compatibility** | The same suite runs against the database daily, on manual dispatch, and on pull requests labelled `run-compat-tests`. |
+| **3 — Untested** | We run no tests against the database. Driver capabilities and Kapper’s resolved database flavour can both affect behaviour. |
+
+### Tier 1 — Tested in CI
+
+| Database | How it is tested |
+|----------|------------------|
+| PostgreSQL | Testcontainers container, `./gradlew integrationTest -Ddb=POSTGRESQL` |
+| MySQL | Testcontainers container, `-Ddb=MYSQL` |
+| SQLite | In-process, no container, `-Ddb=SQLITE` |
+| MS SQL Server | Testcontainers container, `-Ddb=MSSQLSERVER` |
+| Oracle | Testcontainers container, `-Ddb=ORACLE` |
+| DuckDB | In-process, no container, `-Ddb=DUCKDB` |
+
+### Tier 2 — Compatibility tested
+
+| Database | Flavour it resolves to |
+|----------|------------------------|
+| MariaDB | MySQL |
+| TiDB | MySQL |
+| StarRocks | MySQL |
+| CockroachDB | PostgreSQL |
+| YugabyteDB | PostgreSQL |
+| Firebird | `FIREBIRD` (dedicated flavour) |
+
+These databases run the same integration suite as tier 1, but on a schedule rather than on every
+push. A database stays in this tier when it is wire-compatible with a tier 1 database and the
+compatibility run has not surfaced a driver-specific defect.
+
+### Tier 3 — Untested
+
+Any other JDBC database. We make no claim about databases in this tier. For example, ClickHouse has
+a compatibility branch in the repository, but it is not merged and not tested, so it belongs here.
+
+If you use Kapper with a tier 3 database and it works, please
+[open an issue](https://github.com/driessamyn/kapper/issues) so maintainers can evaluate it for compatibility testing.
+
+## Connection Setup
+
+Kapper uses a standard `DataSource`, which can be provided by any connection-pooling library.
+Here are some examples using the Hikari connection pool:
+
+### PostgreSQL
+```kotlin
+val dataSource = HikariDataSource().apply {
+    jdbcUrl = "jdbc:postgresql://localhost:5432/mydb"
+    username = "user"
+    password = "password"
+}
+```
+
+### MySQL
+```kotlin
+val dataSource = HikariDataSource().apply {
+    jdbcUrl = "jdbc:mysql://localhost:3306/mydb?allowMultiQueries=true"
+    username = "user"
+    password = "password"
+}
+```
+
+### SQLite
+```kotlin
+val dataSource = HikariDataSource().apply {
+    jdbcUrl = "jdbc:sqlite:mydb.db"
+}
+```
+
+## Type Mapping
+
+Kapper automatically handles type conversion between many SQL and JVM/Kotlin types.
+When a type is not supported, it can be supported through [custom mappers](mapping.md).
+
+### Array Support
+
+Array types are supported on a per-database basis:
+
+**PostgreSQL and DuckDB:**
+- Full support for `List<T>` parameters and result mapping
+- Supported element types: Int, Long, Short, Float, Double, Boolean, String, BigDecimal
+- PostgreSQL also supports UUID element type
+- Arrays can be null, contain null elements, or be empty (on result mapping)
+- Example: `WHERE id = ANY(:ids)` with `"ids" to listOf(1, 2, 3)`
+
+**MySQL, SQLite, Oracle, MSSQL:**
+- Array types are not supported
+- Passing a List/Array parameter will throw `KapperUnsupportedOperationException`
+
+See [Array Types](./mapping.md#array-types) in the mapping guide for details and examples.
+
+## Testing
+
+For testing your Kapper-backed code, consider using:
+- **SQLite** for in-memory or file-based tests
+- **Testcontainers** for production-like integration tests
+
+## Next Steps
+
+- [Installation](./installation.md) - Getting started
+- [Basic Usage](./basic-usage.md) - Your first queries
+- [Performance](../performance/) - Optimisation tips
+
+## Changelog
+
+# Changelog
+
+All notable changes to Kapper. This page is maintained by hand as part of the release flow
+(the `build: release <version>` commit updates it).
+
+## 2.1.0
+
+- Self-describing errors: mapping, conversion and parse failures name the target class, the
+  columns returned, the driver type and how to fix the mismatch.
+- Documentation snippets are compiled by CI, so the examples cannot rot.
+- `queryAsFlow` is now cold: an uncollected flow opens no statement or result set.
+- `withConnection` acquires and closes the connection on the supplied dispatcher.
+- Parsed query templates are cached, `DbFlavour` is resolved once per query, and `querySingle`
+  stops reading at two rows.
+
+## 2.0.0
+
+- **Breaking**: `executeReturning` replaces the previous DML returning API, mapping rows from a
+  `RETURNING` clause to data classes, records or a custom mapper.
+- Argument-object variants of `execute` and `executeAll` accept a DTO plus mapping functions.
+
+## 1.8.0
+
+- SQL array support for PostgreSQL and DuckDB: `List<T>` parameters and result mapping.
+- DuckDB added as a supported database; MariaDB added as a compatibility-tested database.
+
+## 1.7.1
+
+- `withTransaction` restores the original `autoCommit` value on the connection.
+- Thread-safety fix in date conversion; Java API signature fixes.
+
+## 1.7.0
+
+- `BigDecimal` support for `DECIMAL` and `NUMERIC` SQL types.
+
+## 1.6.0
+
+- `execute` API for passing DTOs to SQL statements directly, using mapping functions to extract
+  values from the DTO.
+- Reflected objects are cached to speed up data class mapping.
+
+## 1.5.0
+
+- Auto-mapping to Java record classes.
+- Column names containing underscores or hyphens map to matching properties.
+- Custom mapper classes can be registered per type.
+
+## 1.4.0
+
+- Oracle, MS SQL Server and SQLite support.
+
+## 1.3.0
+
+- Query results as a cold `Flow`, with a configurable fetch size.
+
+## 1.2.0
+
+- **Breaking**: `withTransaction` extension function on `Connection`, and `DataSource.withTransaction`.
+  Rollback failures no longer hide the original exception.
+
+## 1.1.0
+
+- Coroutine support: `withConnection` and `queryAsFlow`.
+
+## 1.0.0
+
+- Initial release: `query`, `querySingle`, `execute`, `executeAll` and `withTransaction` as
+  extension functions on `java.sql.Connection`, with auto-mapping to Kotlin data classes.
+
+## API Reference — kapper
+
+# ArgMapper
+
+```kotlin
+typealias ArgMapper<T> = Pair<String, (T) -> Any?>
+```
+Type alias for mapping functions from an object to SQL parameter values.
+
+# Args
+
+```kotlin
+typealias Args = Map<String, Any?>
+```
+
+
+# ConverterRegistry
+
+```kotlin
+class ConverterRegistry
+```
+Thread-safe registry of application converters. A converter may be scoped to a database type name (case-insensitive) on reads. Writes look up converters by the runtime class.
+
+## Constructors
+### ConverterRegistry
+
+```kotlin
+constructor()
+```
+
+
+## Functions
+### clear
+
+```kotlin
+fun clear()
+```
+
+
+Removes the user converters. Built-in conversions remain available.
+
+### get
+
+```kotlin
+fun <T : Any> get(type: Class<T>): Converter<T>?
+```
+
+
+```kotlin
+fun <T : Any> get(type: KClass<T>): Converter<T>?
+```
+
+
+### register
+
+```kotlin
+@JvmOverloads
+fun <T : Any> register(type: Class<T>, converter: Converter<T>, jdbcTypeName: String? = null)
+```
+
+
+Registers or replaces the converter for [`type`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/-converter-registry/register).
+
+```kotlin
+fun <T : Any> register(type: KClass<T>, converter: Converter<T>, jdbcTypeName: String? = null)
+```
+
+
+### unregister
+
+```kotlin
+fun unregister(type: Class<*>): Boolean
+```
+
+
+Returns whether a user converter was removed.
+
+```kotlin
+fun unregister(type: KClass<*>): Boolean
+```
+
+
+# Converter
+
+```kotlin
+interface Converter<T : Any>
+```
+Converts between a non-null JDBC value and an application value. SQL NULL handling belongs to Kapper. [`write`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/-converter/write) must return a value suitable for JDBC parameter binding.
+
+## Functions
+### read
+
+```kotlin
+abstract fun read(value: Any): T
+```
+
+
+### write
+
+```kotlin
+abstract fun write(value: T): Any
+```
+
+
+# DUCKDB
+
+```kotlin
+DUCKDB
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# FIREBIRD
+
+```kotlin
+FIREBIRD
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# MSSQLSERVER
+
+```kotlin
+MSSQLSERVER
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# MYSQL
+
+```kotlin
+MYSQL
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# ORACLE
+
+```kotlin
+ORACLE
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# POSTGRESQL
+
+```kotlin
+POSTGRESQL
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# SQLITE
+
+```kotlin
+SQLITE
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# UNKNOWN
+
+```kotlin
+UNKNOWN
+```
+
+
+## Properties
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+# DbFlavour
+
+```kotlin
+enum DbFlavour : Enum<DbFlavour>
+```
+
+
+## Entries
+### POSTGRESQL
+
+```kotlin
+POSTGRESQL
+```
+
+
+### MYSQL
+
+```kotlin
+MYSQL
+```
+
+
+### SQLITE
+
+```kotlin
+SQLITE
+```
+
+
+### ORACLE
+
+```kotlin
+ORACLE
+```
+
+
+### MSSQLSERVER
+
+```kotlin
+MSSQLSERVER
+```
+
+
+### DUCKDB
+
+```kotlin
+DUCKDB
+```
+
+
+### FIREBIRD
+
+```kotlin
+FIREBIRD
+```
+
+
+### UNKNOWN
+
+```kotlin
+UNKNOWN
+```
+
+
+## Properties
+### entries
+
+```kotlin
+val entries: EnumEntries<DbFlavour>
+```
+
+
+Returns a representation of an immutable list of all enum entries, in the order they're declared.
+
+### name
+
+```kotlin
+val name: String
+```
+
+
+### ordinal
+
+```kotlin
+val ordinal: Int
+```
+
+
+## Functions
+### valueOf
+
+```kotlin
+fun valueOf(value: String): DbFlavour
+```
+
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### values
+
+```kotlin
+fun values(): Array<DbFlavour>
+```
+
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+# Field
+
+```kotlin
+data class Field(val columnIndex: Int, val type: JDBCType, val typeName: String, val dbFlavour: DbFlavour)
+```
+Represents a field in a DB row.
+
+#### Parameters
+
+columnIndex
+
+:   index of the column.
+
+type
+
+:   JDBCType
+
+typeName
+
+:   of the DB type as returned by the JDBC driver.
+
+dbFlavour
+
+:   the database flavour.
+
+## Constructors
+### Field
+
+```kotlin
+constructor(columnIndex: Int, type: JDBCType, typeName: String, dbFlavour: DbFlavour)
+```
+
+
+## Properties
+### columnIndex
+
+```kotlin
+val columnIndex: Int
+```
+
+
+### dbFlavour
+
+```kotlin
+val dbFlavour: DbFlavour
+```
+
+
+### type
+
+```kotlin
+val type: JDBCType
+```
+
+
+### typeName
+
+```kotlin
+val typeName: String
+```
+
+
+# KapperMappingException
+
+```kotlin
+class KapperMappingException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+## Constructors
+### KapperMappingException
+
+```kotlin
+constructor(message: String, cause: Throwable? = null)
+```
+
+
+## Properties
+### cause
+
+```kotlin
+open val cause: Throwable?
+```
+
+
+### message
+
+```kotlin
+open val message: String?
+```
+
+
+## Functions
+### addSuppressed
+
+```kotlin
+fun addSuppressed(p0: Throwable)
+```
+
+
+### fillInStackTrace
+
+```kotlin
+open fun fillInStackTrace(): Throwable
+```
+
+
+### getLocalizedMessage
+
+```kotlin
+open fun getLocalizedMessage(): String
+```
+
+
+### getStackTrace
+
+```kotlin
+open fun getStackTrace(): Array<StackTraceElement>
+```
+
+
+### getSuppressed
+
+```kotlin
+fun getSuppressed(): Array<Throwable>
+```
+
+
+### initCause
+
+```kotlin
+open fun initCause(p0: Throwable): Throwable
+```
+
+
+### printStackTrace
+
+```kotlin
+open fun printStackTrace()
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintStream)
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintWriter)
+```
+
+
+### setStackTrace
+
+```kotlin
+open fun setStackTrace(p0: Array<StackTraceElement>)
+```
+
+
+# KapperParseException
+
+```kotlin
+class KapperParseException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+## Constructors
+### KapperParseException
+
+```kotlin
+constructor(message: String, cause: Throwable? = null)
+```
+
+
+## Properties
+### cause
+
+```kotlin
+open val cause: Throwable?
+```
+
+
+### message
+
+```kotlin
+open val message: String?
+```
+
+
+## Functions
+### addSuppressed
+
+```kotlin
+fun addSuppressed(p0: Throwable)
+```
+
+
+### fillInStackTrace
+
+```kotlin
+open fun fillInStackTrace(): Throwable
+```
+
+
+### getLocalizedMessage
+
+```kotlin
+open fun getLocalizedMessage(): String
+```
+
+
+### getStackTrace
+
+```kotlin
+open fun getStackTrace(): Array<StackTraceElement>
+```
+
+
+### getSuppressed
+
+```kotlin
+fun getSuppressed(): Array<Throwable>
+```
+
+
+### initCause
+
+```kotlin
+open fun initCause(p0: Throwable): Throwable
+```
+
+
+### printStackTrace
+
+```kotlin
+open fun printStackTrace()
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintStream)
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintWriter)
+```
+
+
+### setStackTrace
+
+```kotlin
+open fun setStackTrace(p0: Array<StackTraceElement>)
+```
+
+
+# KapperQueryException
+
+```kotlin
+class KapperQueryException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+## Constructors
+### KapperQueryException
+
+```kotlin
+constructor(message: String, cause: Throwable? = null)
+```
+
+
+## Properties
+### cause
+
+```kotlin
+open val cause: Throwable?
+```
+
+
+### message
+
+```kotlin
+open val message: String?
+```
+
+
+## Functions
+### addSuppressed
+
+```kotlin
+fun addSuppressed(p0: Throwable)
+```
+
+
+### fillInStackTrace
+
+```kotlin
+open fun fillInStackTrace(): Throwable
+```
+
+
+### getLocalizedMessage
+
+```kotlin
+open fun getLocalizedMessage(): String
+```
+
+
+### getStackTrace
+
+```kotlin
+open fun getStackTrace(): Array<StackTraceElement>
+```
+
+
+### getSuppressed
+
+```kotlin
+fun getSuppressed(): Array<Throwable>
+```
+
+
+### initCause
+
+```kotlin
+open fun initCause(p0: Throwable): Throwable
+```
+
+
+### printStackTrace
+
+```kotlin
+open fun printStackTrace()
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintStream)
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintWriter)
+```
+
+
+### setStackTrace
+
+```kotlin
+open fun setStackTrace(p0: Array<StackTraceElement>)
+```
+
+
+# KapperResultException
+
+```kotlin
+class KapperResultException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+## Constructors
+### KapperResultException
+
+```kotlin
+constructor(message: String, cause: Throwable? = null)
+```
+
+
+## Properties
+### cause
+
+```kotlin
+open val cause: Throwable?
+```
+
+
+### message
+
+```kotlin
+open val message: String?
+```
+
+
+## Functions
+### addSuppressed
+
+```kotlin
+fun addSuppressed(p0: Throwable)
+```
+
+
+### fillInStackTrace
+
+```kotlin
+open fun fillInStackTrace(): Throwable
+```
+
+
+### getLocalizedMessage
+
+```kotlin
+open fun getLocalizedMessage(): String
+```
+
+
+### getStackTrace
+
+```kotlin
+open fun getStackTrace(): Array<StackTraceElement>
+```
+
+
+### getSuppressed
+
+```kotlin
+fun getSuppressed(): Array<Throwable>
+```
+
+
+### initCause
+
+```kotlin
+open fun initCause(p0: Throwable): Throwable
+```
+
+
+### printStackTrace
+
+```kotlin
+open fun printStackTrace()
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintStream)
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintWriter)
+```
+
+
+### setStackTrace
+
+```kotlin
+open fun setStackTrace(p0: Array<StackTraceElement>)
+```
+
+
+# KapperUnsupportedOperationException
+
+```kotlin
+class KapperUnsupportedOperationException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+## Constructors
+### KapperUnsupportedOperationException
+
+```kotlin
+constructor(message: String, cause: Throwable? = null)
+```
+
+
+## Properties
+### cause
+
+```kotlin
+open val cause: Throwable?
+```
+
+
+### message
+
+```kotlin
+open val message: String?
+```
+
+
+## Functions
+### addSuppressed
+
+```kotlin
+fun addSuppressed(p0: Throwable)
+```
+
+
+### fillInStackTrace
+
+```kotlin
+open fun fillInStackTrace(): Throwable
+```
+
+
+### getLocalizedMessage
+
+```kotlin
+open fun getLocalizedMessage(): String
+```
+
+
+### getStackTrace
+
+```kotlin
+open fun getStackTrace(): Array<StackTraceElement>
+```
+
+
+### getSuppressed
+
+```kotlin
+fun getSuppressed(): Array<Throwable>
+```
+
+
+### initCause
+
+```kotlin
+open fun initCause(p0: Throwable): Throwable
+```
+
+
+### printStackTrace
+
+```kotlin
+open fun printStackTrace()
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintStream)
+```
+
+
+```kotlin
+open fun printStackTrace(p0: PrintWriter)
+```
+
+
+### setStackTrace
+
+```kotlin
+open fun setStackTrace(p0: Array<StackTraceElement>)
+```
+
+
+# Companion
+
+```kotlin
+object Companion
+```
+
+
+## Properties
+### converterRegistry
+
+```kotlin
+val converterRegistry: ConverterRegistry
+```
+
+
+Converters used by the singleton and the Connection extension functions.
+
+### instance
+
+```kotlin
+@JvmStatic
+val instance: Kapper
+```
+
+
+Singleton instance of the Kapper.
+
+### mapperRegistry
+
+```kotlin
+@JvmStatic
+val mapperRegistry: MapperRegistry
+```
+
+
+## Functions
+### createInstance
+
+```kotlin
+@JvmStatic
+fun createInstance(): Kapper
+```
+
+
+Create a new instance of the Kapper.
+
+```kotlin
+@JvmStatic
+@JvmOverloads
+fun createInstance(strict: Boolean, converterRegistry: ConverterRegistry = ConverterRegistry()): Kapper
+```
+
+
+Creates an isolated instance using the given converters and validation settings.
+
+# Kapper
+
+```kotlin
+interface Kapper
+```
+Kapper API interface for executing SQL statements and queries. Used in cases where the extension methods cannot be used or are not preferred.
+
+## Types
+### Companion
+
+```kotlin
+object Companion
+```
+
+
+## Properties
+### converterRegistry
+
+```kotlin
+open val converterRegistry: ConverterRegistry
+```
+
+
+The converter registry for this instance.
+
+## Functions
+### execute
+
+```kotlin
+abstract fun execute(connection: Connection, sql: String, args: Args): Int
+```
+
+
+Execute a SQL statement and return the number of affected rows.
+
+```kotlin
+abstract fun <T : Any> execute(clazz: Class<T>, connection: Connection, sql: String, obj: T, args: Map<String, (T) -> Any?>): Int
+```
+
+
+Execute a SQL statement using an object and argument mapper functions to specify the query arguments.
+
+### executeAll
+
+```kotlin
+abstract fun <T : Any> executeAll(clazz: Class<T>, connection: Connection, sql: String, objects: Iterable<T>, args: Map<String, (T) -> Any?>): IntArray
+```
+
+
+Execute a SQL statement using an object and argument mapper functions to specify the query arguments.
+
+### executeReturning
+
+```kotlin
+open fun <T : Any> executeReturning(clazz: Class<T>, connection: Connection, sql: String, args: Args): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class.
+
+```kotlin
+open fun <R : Any, A : Any> executeReturning(clazz: Class<R>, connection: Connection, sql: String, obj: A, args: Map<String, (A) -> Any?>): List<R>
+```
+
+
+Execute a SQL statement with a RETURNING clause using an object and argument mapper functions, and map the results to a list of instances of the specified class.
+
+```kotlin
+abstract fun <T : Any> executeReturning(clazz: Class<T>, connection: Connection, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, args: Args): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class.
+
+```kotlin
+abstract fun <R : Any, A : Any> executeReturning(clazz: Class<R>, connection: Connection, sql: String, mapper: (ResultSet, Map<String, Field>) -> R, obj: A, args: Map<String, (A) -> Any?>): List<R>
+```
+
+
+Execute a SQL statement with a RETURNING clause using an object and argument mapper functions, and map the results to a list of instances of the specified class.
+
+### query
+
+```kotlin
+open fun <T : Any> query(clazz: Class<T>, connection: Connection, sql: String, args: Args): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class.
+
+```kotlin
+abstract fun <T : Any> query(clazz: Class<T>, connection: Connection, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, args: Args): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class.
+
+### querySingle
+
+```kotlin
+open fun <T : Any> querySingle(clazz: Class<T>, connection: Connection, sql: String, args: Map<String, Any?>): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or null of no results found.
+
+```kotlin
+abstract fun <T : Any> querySingle(clazz: Class<T>, connection: Connection, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, args: Args): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or null of no results found.
+
+# MapperRegistry
+
+```kotlin
+class MapperRegistry
+```
+A registry for mappers.
+
+This registry allows for custom mappers to registered for specific classes. When no custom mapper is found, Kapper will default to its auto-mapper.
+
+Custom mappers can be used when the auto-mapper is available for the target class or types, or when a marginal performance improvement is sought by avoiding reflection used by the auto-mappers.
+
+## Constructors
+### MapperRegistry
+
+```kotlin
+constructor()
+```
+
+
+## Functions
+### get
+
+```kotlin
+fun <T : Any> get(clazz: Class<T>): Mapper<T>
+```
+
+
+Retrieves a mapper for a specific class.
+
+### register
+
+```kotlin
+inline fun <T : Any> register(mapper: Mapper<T>)
+```
+
+
+Registers a mapper for a specific class.
+
+```kotlin
+fun <T : Any> register(clazz: Class<T>, mapper: Mapper<T>)
+```
+
+
+Registers a mapper for a specific class.
+
+### registerIfAbsent
+
+```kotlin
+inline fun <T : Any> registerIfAbsent(mapper: Mapper<T>)
+```
+
+
+Registers a mapper for a specific class if no mapper is already registered.
+
+```kotlin
+fun <T : Any> registerIfAbsent(clazz: Class<T>, mapper: Mapper<T>)
+```
+
+
+Registers a mapper for a specific class if no mapper is already registered.
+
+# Mapper
+
+```kotlin
+fun interface Mapper<T : Any>
+```
+#### Inheritors
+
+## Functions
+### createInstance
+
+```kotlin
+abstract fun createInstance(resultSet: ResultSet, fields: Map<String, Field>): T
+```
+
+
+# Row
+
+```kotlin
+class Row
+```
+A view of the current JDBC row. Read its values before the mapper returns.
+
+## Properties
+### resultSet
+
+```kotlin
+val resultSet: ResultSet
+```
+
+
+## Functions
+### get
+
+```kotlin
+operator fun get(label: String): Any?
+```
+
+
+```kotlin
+fun <T> get(label: String, type: Class<T>): T?
+```
+
+
+# net.samyn.kapper
+## Types
+### ArgMapper
+
+```kotlin
+typealias ArgMapper<T> = Pair<String, (T) -> Any?>
+```
+
+
+Type alias for mapping functions from an object to SQL parameter values.
+
+### Args
+
+```kotlin
+typealias Args = Map<String, Any?>
+```
+
+
+### Converter
+
+```kotlin
+interface Converter<T : Any>
+```
+
+
+Converts between a non-null JDBC value and an application value. SQL NULL handling belongs to Kapper. [`write`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/-converter/write) must return a value suitable for JDBC parameter binding.
+
+### ConverterRegistry
+
+```kotlin
+class ConverterRegistry
+```
+
+
+Thread-safe registry of application converters. A converter may be scoped to a database type name (case-insensitive) on reads. Writes look up converters by the runtime class.
+
+### DbFlavour
+
+```kotlin
+enum DbFlavour : Enum<DbFlavour>
+```
+
+
+### Field
+
+```kotlin
+data class Field(val columnIndex: Int, val type: JDBCType, val typeName: String, val dbFlavour: DbFlavour)
+```
+
+
+Represents a field in a DB row.
+
+### Kapper
+
+```kotlin
+interface Kapper
+```
+
+
+Kapper API interface for executing SQL statements and queries. Used in cases where the extension methods cannot be used or are not preferred.
+
+### KapperMappingException
+
+```kotlin
+class KapperMappingException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+### KapperParseException
+
+```kotlin
+class KapperParseException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+### KapperQueryException
+
+```kotlin
+class KapperQueryException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+### KapperResultException
+
+```kotlin
+class KapperResultException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+### KapperUnsupportedOperationException
+
+```kotlin
+class KapperUnsupportedOperationException(message: String, cause: Throwable? = null) : RuntimeException
+```
+
+
+### Mapper
+
+```kotlin
+fun interface Mapper<T : Any>
+```
+
+
+### MapperRegistry
+
+```kotlin
+class MapperRegistry
+```
+
+
+A registry for mappers.
+
+### Row
+
+```kotlin
+class Row
+```
+
+
+A view of the current JDBC row. Read its values before the mapper returns.
+
+## Functions
+### execute
+
+```kotlin
+fun Connection.execute(sql: String, vararg args: Pair<String, Any?>): Int
+```
+
+
+Execute a SQL statement and return the number of affected rows.
+
+```kotlin
+inline fun <T : Any> Connection.execute(sql: String, obj: T, vararg args: ArgMapper<T>): Int
+```
+
+
+Execute a SQL statement using an object and argument mapper functions to specify the query arguments.
+
+### executeAll
+
+```kotlin
+inline fun <T : Any> Connection.executeAll(sql: String, objects: Iterable<T>, vararg args: ArgMapper<T>): IntArray
+```
+
+
+Execute a Batch of SQL statement using a collection of objects and argument mapper functions to specify the query arguments.
+
+```kotlin
+fun <T : Any> Connection.executeAll(sql: String, objects: Iterable<T>, batchSize: Int, vararg args: ArgMapper<T>): LongArray
+```
+
+
+Executes batches of at most [`batchSize`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/execute-all) elements and returns the JDBC counts in input order.
+
+### executeGeneratedKeys
+
+```kotlin
+fun <T : Any> Connection.executeGeneratedKeys(sql: String, vararg args: Pair<String, Any?>, mapper: (Row) -> T): List<T>
+```
+
+
+Executes an insert using the JDBC driver's generated-keys result set.
+
+### executeReturning
+
+```kotlin
+inline fun <T : Any> Connection.executeReturning(sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class.
+
+```kotlin
+inline fun <R : Any, A : Any> Connection.executeReturning(sql: String, obj: A, vararg args: ArgMapper<A>): List<R>
+```
+
+
+Execute a SQL statement with a RETURNING clause using an object and argument mapper functions, and map the results to a list of instances of the specified class.
+
+```kotlin
+inline fun <T : Any> Connection.executeReturning(sql: String, noinline mapper: (ResultSet, Map<String, Field>) -> T, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class with a custom mapper.
+
+```kotlin
+fun <T : Any> Connection.executeReturning(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class.
+
+```kotlin
+inline fun <R : Any, A : Any> Connection.executeReturning(sql: String, noinline mapper: (ResultSet, Map<String, Field>) -> R, obj: A, vararg args: ArgMapper<A>): List<R>
+```
+
+
+Execute a SQL statement with a RETURNING clause using an object, argument mapper functions, and a custom result mapper.
+
+```kotlin
+fun <T : Any> Connection.executeReturning(clazz: KClass<T>, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, args: Map<String, Any?>): List<T>
+```
+
+
+Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class with a custom mapper.
+
+### query
+
+```kotlin
+inline fun <T : Any> Connection.query(sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class.
+
+```kotlin
+inline fun <T : Any> Connection.query(sql: String, noinline mapper: (ResultSet, Map<String, Field>) -> T, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class with a custom mapper.
+
+```kotlin
+fun <T : Any> Connection.query(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class.
+
+```kotlin
+fun <T : Any> Connection.query(clazz: KClass<T>, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, args: Map<String, Any?>): List<T>
+```
+
+
+Execute a SQL query and map the results to a list of instances of the specified class with a custom mapper.
+
+### queryRows
+
+```kotlin
+fun <T : Any> Connection.queryRows(sql: String, vararg args: Pair<String, Any?>, mapper: (Row) -> T): List<T>
+```
+
+
+Maps each row through a lightweight JDBC view.
+
+### queryScalar
+
+```kotlin
+inline fun <T : Any> Connection.queryScalar(sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Maps every row of a single-column result to [`T`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/query-scalar). SQL NULL maps to an empty [`java.util.Optional`](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/Optional) for optional targets and raises a mapping error for other scalar targets.
+
+```kotlin
+fun <T : Any> Connection.queryScalar(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>): List<T>
+```
+
+
+Maps every row of a single-column result to [`T`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/query-scalar).
+
+### querySingle
+
+```kotlin
+inline fun <T : Any> Connection.querySingle(sql: String, vararg args: Pair<String, Any?>): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or `null` if no results are found.
+
+```kotlin
+inline fun <T : Any> Connection.querySingle(sql: String, noinline mapper: (ResultSet, Map<String, Field>) -> T, vararg args: Pair<String, Any?>): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class using a custom mapper or null if no results are found.
+
+```kotlin
+fun <T : Any> Connection.querySingle(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or null of no results found.
+
+```kotlin
+fun <T : Any> Connection.querySingle(clazz: KClass<T>, sql: String, mapper: (ResultSet, Map<String, Field>) -> T, vararg args: Pair<String, Any?>): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or null of no results found.
+
+### querySingleValue
+
+```kotlin
+inline fun <T : Any> Connection.querySingleValue(sql: String, vararg args: Pair<String, Any?>): T?
+```
+
+
+Maps a single-column result with at most one row to [`T`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/query-single-value), or returns null for no rows.
+
+```kotlin
+fun <T : Any> Connection.querySingleValue(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>): T?
+```
+
+
+Maps a single-column result with at most one row to [`T`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/query-single-value), or returns null for no rows.
+
+### withQuerySequence
+
+```kotlin
+fun <T : Any, R> Connection.withQuerySequence(sql: String, vararg args: Pair<String, Any?>, mapper: (Row) -> T, consume: (Sequence<T>) -> R): R
+```
+
+
+Consume the lazy sequence inside [`consume`](https://driessamyn.github.io/kapper/api/kapper/net.samyn.kapper/with-query-sequence). Returning or throwing closes the cursor and statement.
+
+```kotlin
+fun <T : Any, R> Connection.withQuerySequence(sql: String, vararg args: Pair<String, Any?>, fetchSize: Int, mapper: (Row) -> T, consume: (Sequence<T>) -> R): R
+```
+
+
+Consume rows with a driver fetch-size hint. PostgreSQL requires an open transaction with auto-commit disabled to fetch through a cursor.
+
+### withTransaction
+
+```kotlin
+inline fun Connection.withTransaction(block: Connection.() -> Unit)
+```
+
+
+Execute a block of code within a DB transaction. Attempt to commit the transaction and roll back in case of an exception.
+
+```kotlin
+inline fun DataSource.withTransaction(block: (Connection) -> Unit)
+```
+
+
+Execute a block of code within a DB transaction. Attempt to commit the transaction and roll back in case of an exception. The function will create a new connection from the data source and ensure it is closed when the code block completes
+
+## API Reference — kapper-coroutines
+
+# net.samyn.kapper.coroutines
+## Functions
+### execute
+
+```kotlin
+suspend fun Connection.execute(sql: String, vararg args: Pair<String, Any?>, context: CoroutineContext = Dispatchers.IO): Int
+```
+
+
+Execute a SQL statement and return the number of affected rows, on the given dispatcher.
+
+### queryAsFlow
+
+```kotlin
+inline fun <T : Any> Connection.queryAsFlow(sql: String, vararg args: Pair<String, Any?>, context: CoroutineContext = Dispatchers.IO): Flow<T>
+```
+
+
+Execute a SQL query and map the results to a Flow of instances of the specified class.
+
+```kotlin
+inline fun <T : Any> Connection.queryAsFlow(sql: String, noinline mapper: (ResultSet, Map<String, Field>) -> T, vararg args: Pair<String, Any?>, fetchSize: Int = 1000, context: CoroutineContext = Dispatchers.IO): Flow<T>
+```
+
+
+Execute a SQL query and map the results to a Flow of instances of the specified class with a custom mapper.
+
+### queryFlow
+
+```kotlin
+fun <T : Any> queryFlow(connection: Connection, query: Query, args: Map<String, Any?>, fetchSize: Int, mapper: (ResultSet, Map<String, Field>) -> T, sql: String): Flow<T>
+```
+
+
+```kotlin
+fun <T : Any> queryFlow(connection: Connection, query: Query, args: Map<String, Any?>, fetchSize: Int, mapper: (ResultSet, Map<String, Field>) -> T, sql: String, context: CoroutineContext = Dispatchers.IO): Flow<T>
+```
+
+
+Builds the Flow behind `queryAsFlow`. The context must contain no Job.
+
+### querySingle
+
+```kotlin
+inline suspend fun <T : Any> Connection.querySingle(sql: String, vararg args: Pair<String, Any?>, context: CoroutineContext = Dispatchers.IO): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or `null` if no results are found, on the given dispatcher.
+
+```kotlin
+suspend fun <T : Any> Connection.querySingle(clazz: KClass<T>, sql: String, vararg args: Pair<String, Any?>, context: CoroutineContext = Dispatchers.IO): T?
+```
+
+
+Execute a SQL query and map the result to a single instance of the specified class, or `null` if no results are found, on the given dispatcher.
+
+### withConnection
+
+```kotlin
+inline suspend fun <T> DataSource.withConnection(crossinline block: suspend (Connection) -> T): T
+```
+
+
+create a DB connection and execute query/queries using the `Dispatchers.IO` CoroutineScope. The connection is closed after the block is executed.
+
+```kotlin
+inline suspend fun <T> DataSource.withConnection(context: CoroutineContext, crossinline block: suspend (Connection) -> T): T
+```
+
+
+create a DB connection and execute query/queries using the given CoroutineScope. The connection is closed after the block is executed.
+
+## API Reference — kapper-datetime
+
+# net.samyn.kapper.datetime
+## Functions
+### registerKotlinxDateTimeConverters
+
+```kotlin
+fun ConverterRegistry.registerKotlinxDateTimeConverters()
+```
+
+
+Registers kotlinx-datetime converters on this registry. Local dates and times use JDBC temporal bindings. Periods, year-months, zones and offsets use their text forms.
+
+## API Reference — kapper-test
+
+# Companion
+
+```kotlin
+object Companion
+```
+
+
+## Functions
+### create
+
+```kotlin
+fun create(vararg schema: String): InMemoryDatabase
+```
+
+
+Creates a fresh, empty in-memory database and runs [`schema`](https://driessamyn.github.io/kapper/api/kapper-test/net.samyn.kapper.test/-in-memory-database/-companion/create) against it.
+
+# InMemoryDatabase
+
+```kotlin
+class InMemoryDatabase : AutoCloseable
+```
+An in-memory SQLite database for testing Kapper-backed code without a server or Docker.
+
+This is test tooling: it exists so a test (or an agent verifying Kapper usage) can create a schema, run real SQL, and see results in seconds. Do not use it as an application database.
+
+The database is shared by every [`dataSource`](https://driessamyn.github.io/kapper/api/kapper-test/net.samyn.kapper.test/-in-memory-database/data-source) connection, so schema and data created on one connection are visible on the next. SQLite discards the data after both the keeper and every borrowed connection close.
+
+Example:
+
+```kotlin
+InMemoryDatabase.create(
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL
+    )
+    """.trimIndent(),
+).use { db ->
+    db.dataSource.getConnection().use { connection ->
+        connection.execute(
+            "INSERT INTO users (id, name) VALUES (:id, :name)",
+            "id" to 1,
+            "name" to "Superman",
+        )
+        val users = connection.query("SELECT id, name FROM users")
+    }
+}
+```
+
+#### Parameters
+
+schema
+
+:   SQL statements (typically `CREATE TABLE`) executed against the new database before it is handed back. Each statement runs on its own JDBC statement.
+
+## Types
+### Companion
+
+```kotlin
+object Companion
+```
+
+
+## Properties
+### dataSource
+
+```kotlin
+val dataSource: DataSource
+```
+
+
+A [`DataSource`](https://docs.oracle.com/en/java/javase/17/docs/api/java.sql/javax/sql/DataSource) handing out connections to the in-memory database. Connections are ordinary JDBC connections: close them when you are done with them.
+
+## Functions
+### close
+
+```kotlin
+open override fun close()
+```
+
+
+Releases the keeper connection. New connections share the existing data while any borrower remains open.
+
+# net.samyn.kapper.test
+## Types
+### InMemoryDatabase
+
+```kotlin
+class InMemoryDatabase : AutoCloseable
+```
+
+
+An in-memory SQLite database for testing Kapper-backed code without a server or Docker.
