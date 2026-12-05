@@ -11,9 +11,10 @@ develocity {
 }
 
 rootProject.name = "kapper"
-include("benchmark","core", "coroutines", "examples:kotlin-example", "examples:java-example", "docs-snippets")
+include("benchmark","core", "coroutines", "datetime", "examples:kotlin-example", "examples:java-example", "docs-snippets")
 project(":benchmark").name = "kapper-benchmark"
 project(":core").name = "kapper"
 project(":coroutines").name = "kapper-coroutines"
+project(":datetime").name = "kapper-datetime"
 project(":examples:kotlin-example").name = "kapper-kotlin-example"
 project(":examples:java-example").name = "kapper-java-example"

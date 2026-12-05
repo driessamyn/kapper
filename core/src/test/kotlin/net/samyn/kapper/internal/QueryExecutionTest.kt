@@ -39,7 +39,7 @@ class QueryExecutionTest {
 
     init {
         mockkStatic(Connection::getDbFlavour)
-        mockkStatic(Args::setParameters)
+        mockkStatic(Args::setParametersWithRegistry)
         every { connection.getDbFlavour() } returns DbFlavour.UNKNOWN
     }
 
@@ -52,7 +52,7 @@ class QueryExecutionTest {
     @Test
     fun `when executeQuery set params`() {
         connection.executeQuery(query, args)
-        verify { args.setParameters(query, statement, DbFlavour.UNKNOWN) }
+        verify { args.setParametersWithRegistry(query, statement, DbFlavour.UNKNOWN, any()) }
     }
 
     @Test
@@ -86,7 +86,7 @@ class QueryExecutionTest {
     @Test
     fun `when exception close statement`() {
         val ex = Exception("test")
-        every { args.setParameters(any(), any(), any()) } throws ex
+        every { args.setParametersWithRegistry(any(), any(), any(), any()) } throws ex
         shouldThrow<Exception> {
             connection.executeQuery(query, args)
         }.shouldBe(ex)

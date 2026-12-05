@@ -13,6 +13,9 @@ import java.time.LocalTime
 import java.util.Calendar
 import java.util.Date
 import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlin.uuid.toJavaUuid
 
 internal fun convertInstant(value: Any): Instant =
     when (value) {
@@ -113,9 +116,11 @@ internal fun convertDate(value: Any): Date =
         }
     }
 
+@OptIn(ExperimentalUuidApi::class)
 internal fun convertUUID(value: Any): UUID =
     when (value) {
         is UUID -> value
+        is Uuid -> value.toJavaUuid()
         is String -> {
             try {
                 UUID.fromString(value)
@@ -129,7 +134,7 @@ internal fun convertUUID(value: Any): UUID =
 
         is CharArray -> {
             try {
-                UUID.fromString(String(value))
+                UUID.fromString(value.concatToString().trimEnd())
             } catch (e: Exception) {
                 throw KapperParseException(
                     "Cannot parse $value to UUID",
@@ -345,7 +350,7 @@ internal fun convertBoolean(value: Any): Boolean =
         }
     }
 
-internal fun convertString(value: Any): String = value.toString()
+internal fun convertString(value: Any): String = if (value is CharArray) value.concatToString() else value.toString()
 
 fun ByteArray.asUUID(): UUID {
     val b = ByteBuffer.wrap(this)

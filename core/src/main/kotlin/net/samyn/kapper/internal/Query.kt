@@ -131,3 +131,10 @@ private fun Char.isValidTokenChar() = this.isLetterOrDigit() || this == '_' || t
 
 private fun Char.isValidTokenSeparator() =
     this == ' ' || this == ',' || this == ')' || this == ';' || this == '\n' || this == '\t' || this == '\r'
+
+internal fun Query.requireBoundArguments(arguments: Set<String>) {
+    val unbound = tokens.keys - arguments
+    if (unbound.isNotEmpty()) {
+        throw KapperParseException("Unbound SQL parameters: ${unbound.joinToString { "'$it'" }}.")
+    }
+}

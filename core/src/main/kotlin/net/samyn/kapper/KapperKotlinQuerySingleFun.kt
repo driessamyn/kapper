@@ -1,5 +1,7 @@
 package net.samyn.kapper
 
+import net.samyn.kapper.internal.automapper.genericScalarMappingFunction
+import net.samyn.kapper.internal.automapper.scalarMappingFunction
 import java.sql.Connection
 import java.sql.ResultSet
 import kotlin.reflect.KClass
@@ -43,7 +45,8 @@ inline fun <reified T : Any> Connection.querySingle(
     sql: String,
     vararg args: Pair<String, Any?>,
 ): T? {
-    return querySingle(T::class, sql, *args)
+    val mapper = genericScalarMappingFunction<T>() ?: return querySingle(T::class, sql, *args)
+    return querySingle(T::class, sql, mapper, *args)
 }
 
 /**
@@ -106,3 +109,19 @@ fun <T : Any> Connection.querySingle(
     mapper: (ResultSet, Map<String, Field>) -> T,
     vararg args: Pair<String, Any?>,
 ): T? = Kapper.instance.querySingle(clazz.java, this, sql, mapper, args.toMap())
+
+/** Maps a single-column result with at most one row to [T], or returns null for no rows. */
+inline fun <reified T : Any> Connection.querySingleValue(
+    sql: String,
+    vararg args: Pair<String, Any?>,
+): T? {
+    val mapper = genericScalarMappingFunction<T>(forceScalar = true) ?: return querySingleValue(T::class, sql, *args)
+    return querySingle(T::class, sql, mapper, *args)
+}
+
+/** Maps a single-column result with at most one row to [T], or returns null for no rows. */
+fun <T : Any> Connection.querySingleValue(
+    clazz: KClass<T>,
+    sql: String,
+    vararg args: Pair<String, Any?>,
+): T? = Kapper.instance.querySingle(clazz.java, this, sql, scalarMappingFunction(clazz.java), args.toMap())

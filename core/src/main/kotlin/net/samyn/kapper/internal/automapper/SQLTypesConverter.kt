@@ -1,27 +1,34 @@
-@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 @file:JvmSynthetic
 
 package net.samyn.kapper.internal.automapper
 
+import net.samyn.kapper.ConverterRegistry
 import net.samyn.kapper.DbFlavour
 import net.samyn.kapper.Field
+import net.samyn.kapper.Kapper
 import net.samyn.kapper.KapperUnsupportedOperationException
+import net.samyn.kapper.internal.JdbcArrayValue
+import net.samyn.kapper.internal.VendorValue
+import net.samyn.kapper.internal.jdbcParameterValue
+import net.samyn.kapper.internal.parseVector
+import net.samyn.kapper.internal.unsupportedJdbcType
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.sql.JDBCType
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.SQLFeatureNotSupportedException
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.OffsetTime
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.UUID
 import kotlin.reflect.KClass
-import kotlin.uuid.Uuid
-import kotlin.uuid.toJavaUuid
 
 fun interface SQLTypesConverter {
     fun convert(
@@ -45,10 +52,26 @@ private val INTEGER_TYPES = listOf(JDBCType.INTEGER, JDBCType.SMALLINT, JDBCType
 private val TIME_TYPES = listOf(JDBCType.TIME, JDBCType.TIME_WITH_TIMEZONE)
 private val TIMESTAMP_TYPES = listOf(JDBCType.TIMESTAMP, JDBCType.TIMESTAMP_WITH_TIMEZONE)
 
-val sqlTypesConverter =
+val sqlTypesConverter: SQLTypesConverter
+    get() = sqlTypesConverter(Kapper.converterRegistry)
+
+internal fun sqlTypesConverter(registry: ConverterRegistry): SQLTypesConverter =
     SQLTypesConverter { field, resultSet ->
         when (field.type) {
-            JDBCType.ARRAY -> convertArray(resultSet, field.columnIndex)
+            JDBCType.ARRAY ->
+                if (registry.hasScopedReaders()) {
+                    readArray(resultSet, field.columnIndex) { sqlArray, elements ->
+                        val elementTypeName =
+                            try {
+                                sqlArray.baseTypeName
+                            } catch (_: SQLFeatureNotSupportedException) {
+                                null
+                            }
+                        JdbcArrayValue(elements, elementTypeName)
+                    }
+                } else {
+                    convertArray(resultSet, field.columnIndex)
+                }
             JDBCType.BIGINT -> resultSet.getNullableLong(field.columnIndex)
             in BINARY_TYPES -> resultSet.getBytes(field.columnIndex)
 
@@ -71,7 +94,12 @@ val sqlTypesConverter =
             JDBCType.JAVA_OBJECT,
             -> resultSet.getObject(field.columnIndex)
 
-            in TIME_TYPES -> convertTime(resultSet, field.columnIndex, field.dbFlavour)
+            in TIME_TYPES ->
+                if (field.dbFlavour == DbFlavour.POSTGRESQL && field.typeName.equals("time", ignoreCase = true)) {
+                    resultSet.getObject(field.columnIndex, LocalTime::class.java)
+                } else {
+                    convertTime(resultSet, field.columnIndex, field.dbFlavour)
+                }
 
             in TIMESTAMP_TYPES -> convertTimestamp(resultSet, field.columnIndex, field.typeName)
 
@@ -80,13 +108,17 @@ val sqlTypesConverter =
                 // use name if type is
                 when (field.typeName.lowercase()) {
                     "uuid" -> resultSet.getString(field.columnIndex)?.let { UUID.fromString(it) }
+                    "json", "jsonb" -> resultSet.getString(field.columnIndex)
+                    "vector" -> resultSet.getString(field.columnIndex)?.let(::parseVector)
                     // oracle types
                     "binary_float" -> resultSet.getNullableFloat(field.columnIndex)
                     "binary_double" -> resultSet.getNullableDouble(field.columnIndex)
                     else ->
-                        throw KapperUnsupportedOperationException(
-                            "Conversion of field[${field.columnIndex}] from type ${field.typeName} is not supported",
-                        )
+                        when {
+                            field.type == JDBCType.NULL -> null
+                            registry.handles(field.typeName) -> resultSet.getObject(field.columnIndex)?.let { VendorValue(it, field) }
+                            else -> throw unsupportedJdbcType(field)
+                        }
                 }
             }
         }
@@ -170,25 +202,33 @@ fun ResultSet.getNullableDouble(columnIndex: Int): Double? {
 fun convertArray(
     resultSet: ResultSet,
     fieldIndex: Int,
-): List<*>? {
+): List<*>? = readArray(resultSet, fieldIndex) { _, elements -> elements }
+
+private inline fun <T> readArray(
+    resultSet: ResultSet,
+    fieldIndex: Int,
+    mapped: (java.sql.Array, List<*>) -> T,
+): T? {
     val sqlArray = resultSet.getArray(fieldIndex) ?: return null
     try {
         val javaArray = sqlArray.array ?: return null
-        return when (javaArray) {
-            is Array<*> -> javaArray.toList()
-            is IntArray -> javaArray.toList()
-            is LongArray -> javaArray.toList()
-            is ShortArray -> javaArray.toList()
-            is DoubleArray -> javaArray.toList()
-            is FloatArray -> javaArray.toList()
-            is BooleanArray -> javaArray.toList()
-            is ByteArray -> javaArray.toList()
-            is CharArray -> javaArray.toList()
-            else ->
-                throw KapperUnsupportedOperationException(
-                    "Unsupported array element type: ${javaArray::class.simpleName}",
-                )
-        }
+        val elements =
+            when (javaArray) {
+                is Array<*> -> javaArray.toList()
+                is IntArray -> javaArray.toList()
+                is LongArray -> javaArray.toList()
+                is ShortArray -> javaArray.toList()
+                is DoubleArray -> javaArray.toList()
+                is FloatArray -> javaArray.toList()
+                is BooleanArray -> javaArray.toList()
+                is ByteArray -> javaArray.toList()
+                is CharArray -> javaArray.toList()
+                else ->
+                    throw KapperUnsupportedOperationException(
+                        "Unsupported array element type: ${javaArray::class.simpleName}",
+                    )
+            }
+        return mapped(sqlArray, elements)
     } finally {
         sqlArray.free()
     }
@@ -250,7 +290,17 @@ fun PreparedStatement.setParameter(
     value: Any?,
     dbFlavour: DbFlavour,
 ): () -> Unit {
+    return setJdbcParameter(index, jdbcParameterValue(value, Kapper.converterRegistry), dbFlavour)
+}
+
+internal fun PreparedStatement.setJdbcParameter(
+    index: Int,
+    value: Any?,
+    dbFlavour: DbFlavour,
+): () -> Unit {
     when (value) {
+        is OffsetDateTime, is OffsetTime ->
+            if (dbFlavour == DbFlavour.SQLITE) setString(index, value.toString()) else setObject(index, value)
         is Byte -> setByte(index, value)
         is Short -> setShort(index, value)
         is Int -> setInt(index, value)
@@ -266,7 +316,6 @@ fun PreparedStatement.setParameter(
                 DbFlavour.ORACLE -> setInt(index, if (value) 1 else 0)
                 else -> setBoolean(index, value)
             }
-        is Uuid -> return setParameter(index, value.toJavaUuid(), dbFlavour)
         is UUID ->
             when (dbFlavour) {
                 DbFlavour.MYSQL -> setString(index, value.toString())
@@ -286,6 +335,7 @@ fun PreparedStatement.setParameter(
                 // and does not support setObject with Types.TIME;
                 // using setString preserves the intended value.
                 DbFlavour.DUCKDB -> setString(index, value.toString())
+                DbFlavour.POSTGRESQL -> setObject(index, value)
                 else -> setTime(index, java.sql.Time.valueOf(value))
             }
         is IntArray,

@@ -1,5 +1,6 @@
 package net.samyn.kapper
 
+import net.samyn.kapper.internal.automapper.genericScalarMappingFunction
 import java.sql.Connection
 import java.sql.ResultSet
 import kotlin.reflect.KClass
@@ -33,7 +34,10 @@ import kotlin.reflect.KClass
 inline fun <reified T : Any> Connection.executeReturning(
     sql: String,
     vararg args: Pair<String, Any?>,
-): List<T> = executeReturning(T::class, sql, *args)
+): List<T> {
+    val mapper = genericScalarMappingFunction<T>() ?: return executeReturning(T::class, sql, *args)
+    return executeReturning(T::class, sql, mapper, args.toMap())
+}
 
 /**
  * Execute a SQL statement with a RETURNING clause and map the results to a list of instances of the specified class
@@ -130,7 +134,12 @@ inline fun <reified R : Any, A : Any> Connection.executeReturning(
     sql: String,
     obj: A,
     vararg args: ArgMapper<A>,
-): List<R> = Kapper.instance.executeReturning(R::class.java, this, sql, obj, args.toMap())
+): List<R> {
+    val mapper =
+        genericScalarMappingFunction<R>()
+            ?: return Kapper.instance.executeReturning(R::class.java, this, sql, obj, args.toMap())
+    return Kapper.instance.executeReturning(R::class.java, this, sql, mapper, obj, args.toMap())
+}
 
 /**
  * Execute a SQL statement with a RETURNING clause using an object, argument mapper functions, and a custom result mapper.

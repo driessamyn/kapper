@@ -2,6 +2,8 @@ package net.samyn.kapper.snippets
 
 import net.samyn.kapper.query
 import net.samyn.kapper.querySingle
+import net.samyn.kapper.querySingleValue
+import net.samyn.kapper.withQuerySequence
 import java.sql.Connection
 import java.util.UUID
 
@@ -37,4 +39,15 @@ fun selectUsersWithOrderCount(connection: Connection): List<UserWithOrders> =
         GROUP BY u.id, u.name
         """.trimIndent(),
     )
+// endregion
+
+// region: select-scalar
+fun countUsers(connection: Connection): Long? = connection.querySingleValue<Long>("SELECT COUNT(*) FROM users")
+// endregion
+
+// region: streaming
+fun firstUserName(connection: Connection): String? =
+    connection.withQuerySequence("SELECT name FROM users ORDER BY id", mapper = { it.resultSet.getString("name") }) { names ->
+        names.firstOrNull()
+    }
 // endregion

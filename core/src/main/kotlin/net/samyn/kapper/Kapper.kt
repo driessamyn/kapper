@@ -1,7 +1,7 @@
 package net.samyn.kapper
 
 import net.samyn.kapper.internal.KapperImpl
-import net.samyn.kapper.internal.automapper.asRowMapper
+import net.samyn.kapper.internal.automapper.asMappingFunction
 import net.samyn.kapper.internal.logger
 import java.sql.Connection
 import java.sql.ResultSet
@@ -27,17 +27,32 @@ interface Kapper {
         @JvmStatic
         fun createInstance(): Kapper = KapperImpl()
 
+        /** Creates an isolated instance using the given converters and validation settings. */
+        @JvmStatic
+        @JvmOverloads
+        fun createInstance(
+            strict: Boolean,
+            converterRegistry: ConverterRegistry = ConverterRegistry(),
+        ): Kapper = KapperImpl(converterRegistry = converterRegistry, strict = strict)
+
+        /** Converters used by the singleton and the Connection extension functions. */
+        val converterRegistry: ConverterRegistry = ConverterRegistry()
+
         /**
          * Singleton instance of the Kapper.
          */
         @JvmStatic
         val instance: Kapper by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            createInstance()
+            KapperImpl(converterRegistry = converterRegistry)
         }.also { logger.info("Kapper instance created") }
 
         @JvmStatic
         val mapperRegistry: MapperRegistry = MapperRegistry()
     }
+
+    /** The converter registry for this instance. */
+    val converterRegistry: ConverterRegistry
+        get() = Companion.converterRegistry
 
     /**
      * Execute a SQL query and map the results to a list of instances of the specified class.
@@ -56,12 +71,12 @@ interface Kapper {
     ): List<T> {
         val mapper =
             try {
-                mapperRegistry.get(clazz)
+                resolveMapper(clazz)
             } catch (e: Exception) {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return query(clazz, connection, sql, asRowMapper(mapper), args.toMap())
+        return query(clazz, connection, sql, asMappingFunction(mapper), args.toMap())
     }
 
     /**
@@ -99,12 +114,12 @@ interface Kapper {
     ): T? {
         val mapper =
             try {
-                mapperRegistry.get(clazz)
+                resolveMapper(clazz)
             } catch (e: Exception) {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating auto-mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return querySingle(clazz, connection, sql, mapper::createInstance, args.toMap())
+        return querySingle(clazz, connection, sql, asMappingFunction(mapper), args.toMap())
     }
 
     /**
@@ -192,12 +207,12 @@ interface Kapper {
     ): List<T> {
         val mapper =
             try {
-                mapperRegistry.get(clazz)
+                resolveMapper(clazz)
             } catch (e: Exception) {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return executeReturning(clazz, connection, sql, asRowMapper(mapper), args)
+        return executeReturning(clazz, connection, sql, asMappingFunction(mapper), args)
     }
 
     /**
@@ -243,12 +258,12 @@ interface Kapper {
     ): List<R> {
         val mapper =
             try {
-                mapperRegistry.get(clazz)
+                resolveMapper(clazz)
             } catch (e: Exception) {
                 logger.error("Error creating instance of $clazz", e)
                 throw KapperMappingException("Error creating auto-mapper for $clazz: ${e.message ?: e.toString()}", e)
             }
-        return executeReturning(clazz, connection, sql, asRowMapper(mapper), obj, args)
+        return executeReturning(clazz, connection, sql, asMappingFunction(mapper), obj, args)
     }
 
     /**
@@ -277,3 +292,6 @@ interface Kapper {
         args: Map<String, (A) -> Any?>,
     ): List<R>
 }
+
+private fun <T : Any> Kapper.resolveMapper(clazz: Class<T>): Mapper<T> =
+    if (this is KapperImpl) autoMapper(clazz) else Kapper.mapperRegistry.get(clazz)

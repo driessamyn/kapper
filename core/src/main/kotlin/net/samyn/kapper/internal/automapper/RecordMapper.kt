@@ -8,10 +8,13 @@ import net.samyn.kapper.Mapper
 import net.samyn.kapper.internal.AutoConverter
 import net.samyn.kapper.internal.ColumnContext
 import net.samyn.kapper.internal.autoConverter
-import net.samyn.kapper.internal.convert
+import net.samyn.kapper.internal.convertMappedValue
+import net.samyn.kapper.internal.elementType
+import net.samyn.kapper.internal.rawClass
 import java.lang.reflect.Constructor
 import java.lang.reflect.Modifier.isPublic
 import java.sql.ResultSet
+import java.util.Optional
 
 /**
  * Automatically map database records to Java Record classes.
@@ -31,6 +34,20 @@ class RecordMapper<T : Any>(
     }
 
     private val recordComponents = clazz.recordComponents
+    private val componentsByName = recordComponents.associateBy { it.name.normalisedColumnName() }
+    private val elementTypes =
+        componentsByName.mapNotNull { (name, component) ->
+            if (component.type != Optional::class.java && !List::class.java.isAssignableFrom(component.type)) return@mapNotNull null
+            component.genericType.elementType()?.let { name to it }
+        }.toMap()
+
+    private val offsetComponents =
+        componentsByName.mapNotNull { (name, component) ->
+            val target = if (component.type == Optional::class.java) elementTypes[name].rawClass() else component.type
+            target?.takeIf { it in offsetTypes }?.let { name to it }
+        }.toMap()
+
+    internal fun validate(fields: Map<String, Field>) = validateUnmatchedColumns(fields, componentsByName.keys)
 
     // Resolved once per mapper instance rather than on every row.
     private val canonicalConstructor: Constructor<T> =
@@ -55,20 +72,16 @@ class RecordMapper<T : Any>(
                 continue
             }
             val value = column.value
+            if (value == null && rc.type.isPrimitive) {
+                throw KapperMappingException(
+                    "Cannot map to ${clazz.name}: record component '$name' is a primitive and cannot be null. " +
+                        "Columns returned: ${describeColumns(fields)}.",
+                )
+            }
             args[idx] =
-                if (value == null) {
-                    if (rc.type.isPrimitive) {
-                        throw KapperMappingException(
-                            "Cannot map to ${clazz.name}: record component '$name' is a primitive and cannot be null. " +
-                                "Columns returned: ${describeColumns(fields)}.",
-                        )
-                    }
-                    null
-                } else if (!rc.type.isInstance(value)) {
-                    typesConverter.convert(value, rc.type, ColumnContext(column.name, fields[column.name]))
-                } else {
-                    value
-                }
+                typesConverter.convertMappedValue(
+                    value, rc.type, ColumnContext(column.name, fields[column.name]), elementTypes[name],
+                )
         }
         if (missing.isNotEmpty()) {
             throw KapperMappingException(mappingFailureMessage(missing, fields))
@@ -93,7 +106,11 @@ class RecordMapper<T : Any>(
         fields: Map<String, Field>,
     ): T {
         return createInstance(
-            fieldsConverter.convert(resultSet, fields),
+            if (offsetComponents.isEmpty()) {
+                fieldsConverter.convert(resultSet, fields)
+            } else {
+                fieldsConverter.convert(resultSet, fields) { offsetComponents[it.normalisedColumnName()] }
+            },
             fields,
         )
     }

@@ -30,7 +30,7 @@ class KapperImplMetadataTest {
     }
 
     init {
-        mockkStatic(Connection::executeQuery)
+        mockkStatic(Connection::executeQueryWithRegistry)
         mockkStatic(ResultSet::extractFields)
         every { resultSet.extractFields(any()) } returns fields
         every { resultSet.next() } returns false
@@ -45,7 +45,7 @@ class KapperImplMetadataTest {
             }
         val connection = mockk<Connection>(relaxed = true)
         every { connection.metaData } returns dbMetaData
-        every { connection.executeQuery(any(), any(), any(), any()) } returns resultSet
+        every { connection.executeQueryWithRegistry(any(), any(), any(), any(), any()) } returns resultSet
         return connection
     }
 

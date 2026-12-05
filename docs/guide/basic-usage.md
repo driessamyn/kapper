@@ -217,6 +217,14 @@ When you supply a custom mapper lambda, the `ResultSet` it receives is only vali
 
 A JDBC `Connection` is not thread-safe. Do not share one connection across threads, and do not run concurrent queries on the same connection. Give each thread its own connection — a connection pool such as HikariCP makes this cheap.
 
+## Chunked batch execution
+
+Pass a positive `batchSize` to flush large input iterables in bounded chunks. The returned `LongArray` holds the JDBC update counts in input order. Use a transaction when all chunks must commit together.
+
+```kotlin
+val counts = connection.executeAll("INSERT INTO users(name) VALUES (:name)", names, 500, "name" to { it })
+```
+
 ## Next Steps
 
 - Explore [Transactions](./transactions.md) for multi-operation consistency

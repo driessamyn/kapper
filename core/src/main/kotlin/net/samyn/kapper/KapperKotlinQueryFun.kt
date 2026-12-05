@@ -1,5 +1,7 @@
 package net.samyn.kapper
 
+import net.samyn.kapper.internal.automapper.genericScalarMappingFunction
+import net.samyn.kapper.internal.automapper.scalarMappingFunction
 import java.sql.Connection
 import java.sql.ResultSet
 import kotlin.reflect.KClass
@@ -38,7 +40,8 @@ inline fun <reified T : Any> Connection.query(
     sql: String,
     vararg args: Pair<String, Any?>,
 ): List<T> {
-    return query(T::class, sql, *args)
+    val mapper = genericScalarMappingFunction<T>() ?: return query(T::class, sql, *args)
+    return query(T::class, sql, mapper, args.toMap())
 }
 
 /**
@@ -98,3 +101,22 @@ fun <T : Any> Connection.query(
     mapper: (ResultSet, Map<String, Field>) -> T,
     args: Map<String, Any?>,
 ): List<T> = Kapper.instance.query(clazz.java, this, sql, mapper, args)
+
+/**
+ * Maps every row of a single-column result to [T].
+ * SQL NULL maps to an empty [java.util.Optional] for optional targets and raises a mapping error for other scalar targets.
+ */
+inline fun <reified T : Any> Connection.queryScalar(
+    sql: String,
+    vararg args: Pair<String, Any?>,
+): List<T> {
+    val mapper = genericScalarMappingFunction<T>(forceScalar = true) ?: return queryScalar(T::class, sql, *args)
+    return query(T::class, sql, mapper, args.toMap())
+}
+
+/** Maps every row of a single-column result to [T]. */
+fun <T : Any> Connection.queryScalar(
+    clazz: KClass<T>,
+    sql: String,
+    vararg args: Pair<String, Any?>,
+): List<T> = Kapper.instance.query(clazz.java, this, sql, scalarMappingFunction(clazz.java), args.toMap())

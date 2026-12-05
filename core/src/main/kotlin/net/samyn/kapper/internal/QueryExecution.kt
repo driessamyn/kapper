@@ -3,7 +3,9 @@
 package net.samyn.kapper.internal
 
 import net.samyn.kapper.Args
+import net.samyn.kapper.ConverterRegistry
 import net.samyn.kapper.DbFlavour
+import net.samyn.kapper.Kapper
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.sql.Connection
@@ -19,12 +21,20 @@ fun Connection.executeQuery(
     fetchSize: Int = 0,
     // Resolved by the caller so a single query reads the connection metadata at most once.
     dbFlavour: DbFlavour? = null,
+): ResultSet = executeQueryWithRegistry(query, args, fetchSize, dbFlavour, Kapper.converterRegistry)
+
+internal fun Connection.executeQueryWithRegistry(
+    query: Query,
+    args: Args,
+    fetchSize: Int = 0,
+    dbFlavour: DbFlavour? = null,
+    registry: ConverterRegistry,
 ): ResultSet {
     val flavour = dbFlavour ?: this.getDbFlavour()
     this.prepareStatement(query.sql).let { stmt ->
         var cleanup: () -> Unit = {}
         try {
-            cleanup = args.setParameters(query, stmt, flavour)
+            cleanup = args.setParametersWithRegistry(query, stmt, flavour, registry)
             logger.debug("Executing prepared statement for query: {}", stmt)
             stmt.fetchSize = fetchSize
             val rs = stmt.executeQuery()

@@ -18,6 +18,9 @@ dependencies {
 }
 ```
 
+For kotlinx-datetime mapping, add the optional `kapper-datetime` module and register its
+converters. See [kotlinx-datetime mappings](./mapping.md#kotlinx-datetime).
+
 ## Gradle (Groovy)
 
 Add Kapper to your `build.gradle`:

@@ -1,7 +1,13 @@
 package net.samyn.kapper.internal.automapper
 
 import net.samyn.kapper.Field
+import java.sql.JDBCType
 import java.sql.ResultSet
+import java.time.OffsetDateTime
+import java.time.OffsetTime
+import java.time.ZonedDateTime
+
+internal val offsetTypes = setOf(OffsetDateTime::class.java, OffsetTime::class.java, ZonedDateTime::class.java)
 
 class FieldsConverter(
     private val converter: SQLTypesConverter = sqlTypesConverter,
@@ -9,15 +15,28 @@ class FieldsConverter(
     fun convert(
         resultSet: ResultSet,
         fields: Map<String, Field>,
-    ) = fields.map { field ->
-        ColumnValue(
-            field.key,
-            converter.convert(
-                field.value,
-                resultSet,
-            ),
-        )
-    }
+    ) = convert(resultSet, fields) { null }
+
+    internal fun convert(
+        resultSet: ResultSet,
+        fields: Map<String, Field>,
+        typeFor: (String) -> Class<*>?,
+    ) = fields.map { (label, field) -> ColumnValue(label, read(resultSet, field, typeFor(label))) }
+
+    internal fun read(
+        resultSet: ResultSet,
+        field: Field,
+        target: Class<*>?,
+    ): Any? =
+        when {
+            target == OffsetTime::class.java &&
+                (field.type == JDBCType.TIME_WITH_TIMEZONE || field.typeName.equals("timetz", true)) ->
+                resultSet.getObject(field.columnIndex, OffsetTime::class.java)
+            (target == OffsetDateTime::class.java || target == ZonedDateTime::class.java) &&
+                (field.type == JDBCType.TIMESTAMP_WITH_TIMEZONE || field.typeName.equals("timestamptz", true)) ->
+                resultSet.getObject(field.columnIndex, OffsetDateTime::class.java)
+            else -> converter.convert(field, resultSet)
+        }
 }
 
 data class ColumnValue(val name: String, val value: Any?)

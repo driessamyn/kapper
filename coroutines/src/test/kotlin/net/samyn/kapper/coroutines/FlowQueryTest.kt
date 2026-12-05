@@ -11,9 +11,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import net.samyn.kapper.Converter
 import net.samyn.kapper.DbFlavour
 import net.samyn.kapper.Field
 import net.samyn.kapper.Kapper
+import net.samyn.kapper.KapperMappingException
 import net.samyn.kapper.KapperQueryException
 import net.samyn.kapper.Mapper
 import net.samyn.kapper.internal.executeQuery
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.parallel.Isolated
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.util.Optional
 
 @Isolated // uses static mocks for Connection::executeQuery and ResultSet::extractFields
 class FlowQueryTest {
@@ -51,6 +54,8 @@ class FlowQueryTest {
     }
 
     data class Hero(val id: Int, val name: String)
+
+    class HeroCode(val value: String)
 
     companion object {
         @AfterAll
@@ -96,6 +101,62 @@ class FlowQueryTest {
                 "id" to 1,
             ).toList() shouldBe listOf(result)
         }
+    }
+
+    @Test
+    fun `automatic flow uses registered scalar converters without caching the selection`() {
+        val registry = Kapper.converterRegistry
+        registry.register(
+            HeroCode::class,
+            object : Converter<HeroCode> {
+                override fun read(value: Any): HeroCode = HeroCode((value as String).removePrefix("hero:"))
+
+                override fun write(value: HeroCode): Any = "hero:${value.value}"
+            },
+        )
+        try {
+            every { resultSet.metaData.columnCount } returns 1
+            every { resultSet.extractFields(any()) } returns mapOf("name" to fields.getValue("name"))
+            every { resultSet.getString(1) } returns "hero:superman"
+            runBlocking {
+                connection.queryAsFlow<HeroCode>("SELECT name").toList().single().value shouldBe "superman"
+            }
+        } finally {
+            registry.unregister(HeroCode::class)
+        }
+        shouldThrow<KapperMappingException> { connection.queryAsFlow<HeroCode>("SELECT name") }
+    }
+
+    @Test
+    fun `automatic scalar flow rejects multiple columns even without rows`() {
+        every { resultSet.metaData.columnCount } returns 2
+        every { resultSet.next() } returns false
+        runBlocking {
+            shouldThrow<KapperMappingException> { connection.queryAsFlow<String>("SELECT id, name").toList() }
+        }
+        verify { resultSet.close() }
+    }
+
+    @Test
+    fun `automatic scalar flow maps the optional element type`() {
+        every { resultSet.metaData.columnCount } returns 1
+        every { resultSet.extractFields(any()) } returns mapOf("value" to Field(1, java.sql.JDBCType.BIGINT, "BIGINT", DbFlavour.UNKNOWN))
+        every { resultSet.getLong(1) } returns 7L
+        runBlocking {
+            connection.queryAsFlow<Optional<Int>>("SELECT value").toList() shouldBe listOf(Optional.of(7))
+        }
+    }
+
+    @Test
+    fun `automatic scalar flow wraps metadata access failures`() {
+        val sqlFailure = SQLException("Driver cannot read column count")
+        every { resultSet.metaData.columnCount } throws sqlFailure
+        runBlocking {
+            shouldThrow<KapperQueryException> {
+                connection.queryAsFlow<String>("SELECT name").toList()
+            }.cause shouldBe sqlFailure
+        }
+        verify { resultSet.close() }
     }
 
     @Test

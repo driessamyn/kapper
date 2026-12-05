@@ -8,8 +8,11 @@ import net.samyn.kapper.Mapper
 import net.samyn.kapper.internal.AutoConverter
 import net.samyn.kapper.internal.ColumnContext
 import net.samyn.kapper.internal.autoConverter
-import net.samyn.kapper.internal.convert
+import net.samyn.kapper.internal.convertMappedValue
+import net.samyn.kapper.internal.rawClass
+import java.lang.reflect.Type
 import java.sql.ResultSet
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
@@ -18,18 +21,20 @@ import kotlin.reflect.KType
 import kotlin.reflect.full.isSubtypeOf
 import kotlin.reflect.full.primaryConstructor
 import kotlin.reflect.full.starProjectedType
+import kotlin.reflect.jvm.javaType
 
 private data class ReflectionData<T : Any>(
     val constructor: KFunction<T>,
     val properties: Map<String, PropertyData<T>>,
+    val offsetTypes: Map<String, Class<*>>,
 )
 
 private data class PropertyData<T : Any>(
     val kProp: KParameter,
     val isOptional: Boolean,
     val type: KClass<T>,
-    val javaType: Class<*> = type.javaObjectType,
-    val listElementType: KClass<*>? = null,
+    val javaType: Class<*> = type.java,
+    val elementType: Type? = null,
 )
 
 /**
@@ -37,16 +42,10 @@ private data class PropertyData<T : Any>(
  */
 private fun KClass<*>.isList() = this == List::class || this.starProjectedType.run { isSubtypeOf(List::class.starProjectedType) }
 
-/**
- * Returns the element type class of a [List] property type, or null if the type is not a list.
- * e.g. `List<Int>` returns `Int::class`, `List<Int?>` returns `Int::class`.
- */
-private fun KType.listElementClass(): KClass<*>? {
+private fun KType.elementType(): Type? {
     val classifier = this.classifier as? KClass<*> ?: return null
-    if (!classifier.isList()) return null
-    val elementType = this.arguments.firstOrNull()?.type ?: return null
-    // unwrap nullable element types like Int?
-    return elementType.classifier as? KClass<*>
+    if (classifier != Optional::class && !classifier.isList()) return null
+    return arguments.firstOrNull()?.type?.javaType
 }
 
 private data class ColumnBinding<T : Any>(
@@ -79,10 +78,15 @@ class KotlinDataClassMapper<T : Any>(
                             p,
                             p.isOptional,
                             p.type.classifier as KClass<T>,
-                            listElementType = p.type.listElementClass(),
+                            elementType = p.type.elementType(),
                         )
                 } as Map<String, PropertyData<Any>>
-            ReflectionData(constructor, properties)
+            val offsetTypes =
+                properties.mapNotNull { (name, prop) ->
+                    val target = if (prop.javaType == Optional::class.java) prop.elementType.rawClass() else prop.javaType
+                    target?.takeIf { it in offsetTypes }?.let { name to it }
+                }.toMap()
+            ReflectionData(constructor, properties, offsetTypes)
         } as ReflectionData<T>
 
     fun bind(fields: Map<String, Field>): (ResultSet) -> T {
@@ -101,9 +105,11 @@ class KotlinDataClassMapper<T : Any>(
                 }
             }
 
+        val reader = FieldsConverter(sqlConverter)
+        val targets = columns.map { reflectionData.offsetTypes[it.key.normalisedColumnName()] }
         val allParametersBound = bindings.size == reflectionData.constructor.parameters.size
         return { resultSet ->
-            val values = Array(columns.size) { sqlConverter.convert(columns[it].value, resultSet) }
+            val values = Array(columns.size) { reader.read(resultSet, columns[it].value, targets[it]) }
             if (allParametersBound) {
                 val args =
                     Array(bindings.size) {
@@ -129,29 +135,16 @@ class KotlinDataClassMapper<T : Any>(
         binding: ColumnBinding<T>,
     ): Any? {
         val property = binding.property
-        return when {
-            value == null -> null
-            // List element types must be checked separately because of type erasure.
-            property.listElementType != null && value is List<*> -> coerceListElements(value, property.listElementType)
-            !property.javaType.isInstance(value) -> typesConverter.convert(value, property.type.java, binding.context)
-            else -> value
-        }
+        return typesConverter.convertMappedValue(value, property.javaType, binding.context, property.elementType)
     }
 
-    private fun coerceListElements(
-        value: List<*>,
-        elementType: KClass<*>,
-    ): List<*> {
-        // Fast path: when every element already matches the declared element type, keep the
-        // original list, preserving its concrete type (e.g. MutableList) rather than always
-        // rebuilding it as an ArrayList.
-        if (value.all { it == null || elementType.isInstance(it) }) return value
-        return value.map { element ->
-            when {
-                element == null -> null
-                elementType.isInstance(element) -> element
-                else -> typesConverter.convert(element, elementType.java)
-            }
+    internal fun validate(fields: Map<String, Field>) {
+        validateUnmatchedColumns(fields, reflectionData.properties.keys)
+        val returnedNames = fields.keys.mapTo(mutableSetOf()) { it.normalisedColumnName() }
+        val defaulted = reflectionData.properties.filter { (name, property) -> property.isOptional && name !in returnedNames }
+        if (defaulted.isNotEmpty()) {
+            val names = defaulted.values.joinToString { it.kProp.name.orEmpty() }
+            throw KapperMappingException("Missing result columns for defaulted constructor parameters: $names.")
         }
     }
 
