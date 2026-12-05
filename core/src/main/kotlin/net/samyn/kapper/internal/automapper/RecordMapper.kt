@@ -36,14 +36,14 @@ class RecordMapper<T : Any>(
     private val recordComponents = clazz.recordComponents
     private val componentsByName = recordComponents.associateBy { it.name.normalisedColumnName() }
     private val elementTypes =
-        componentsByName.mapNotNull { (name, component) ->
+        recordComponents.mapNotNull { component ->
             if (component.type != Optional::class.java && !List::class.java.isAssignableFrom(component.type)) return@mapNotNull null
-            component.genericType.elementType()?.let { name to it }
+            component.genericType.elementType()?.let { component.name to it }
         }.toMap()
 
     private val offsetComponents =
         componentsByName.mapNotNull { (name, component) ->
-            val target = if (component.type == Optional::class.java) elementTypes[name].rawClass() else component.type
+            val target = if (component.type == Optional::class.java) elementTypes[component.name].rawClass() else component.type
             target?.takeIf { it in offsetTypes }?.let { name to it }
         }.toMap()
 
@@ -68,6 +68,8 @@ class RecordMapper<T : Any>(
             if (column == null) {
                 if (rc.type.isPrimitive) {
                     missing.add(name)
+                } else if (rc.type == Optional::class.java) {
+                    args[idx] = Optional.empty<Any>()
                 }
                 continue
             }
@@ -80,7 +82,7 @@ class RecordMapper<T : Any>(
             }
             args[idx] =
                 typesConverter.convertMappedValue(
-                    value, rc.type, ColumnContext(column.name, fields[column.name]), elementTypes[name],
+                    value, rc.type, ColumnContext(column.name, fields[column.name]), elementTypes[rc.name],
                 )
         }
         if (missing.isNotEmpty()) {

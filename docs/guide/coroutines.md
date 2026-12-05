@@ -66,6 +66,48 @@ dataSource.withConnection { connection ->
 
 A JDBC `Connection` is not thread-safe. Do not share one connection across coroutines, and do not run concurrent queries on the same connection. `withConnection` gives each call its own connection, so the safe pattern is one connection per coroutine.
 
+The coroutine API runs blocking JDBC work on a supplied `CoroutineContext`, defaulting to `Dispatchers.IO`. If the supplied context uses the caller's dispatcher (or is `EmptyCoroutineContext`), the work can run on the caller's thread — the default simply moves it off the caller's thread in the common case:
+
+- `DataSource.withConnection { }` acquires and closes the connection on the given context.
+- `Connection.execute(...)` and `Connection.querySingle(...)` run the blocking JDBC call inside the given context.
+- `Connection.queryAsFlow(...)` applies `flowOn` with the given context, so the flow body (statement execution, result-set iteration, mapping) runs there too.
+
+Pass a different context to pin the work to a specific dispatcher, for example a dedicated single-thread executor. Close the dispatcher when you are done with it:
+
+```kotlin
+import kotlinx.coroutines.asCoroutineDispatcher
+import net.samyn.kapper.coroutines.queryAsFlow
+import java.util.concurrent.Executors
+
+Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+    connection.queryAsFlow<SuperHero>("SELECT * FROM super_heroes", context = dispatcher)
+        .collect { hero -> println(hero) }
+}
+```
+
+**Behaviour change**: previously `queryAsFlow` ran on the collector's thread. It now runs on `Dispatchers.IO` by default (or the supplied context). To keep the flow on the collecting coroutine's dispatcher, pass `context = EmptyCoroutineContext` — do not pass `currentCoroutineContext()`, because `flowOn` rejects a context that contains a `Job`.
+
+**Mapper contract**: a custom mapper must return values detached from the `ResultSet`. The flow can read ahead of the collector, so row-bound resources (streams, blobs) may already be invalid by the time the collector receives the value. Copy cursor-backed values before returning them, even when the mapper wraps them in a data class or record.
+
+### Suspending `execute` and `querySingle`
+
+`Connection.execute(...)` and `Connection.querySingle(...)` are suspending variants of the core blocking functions. They take an optional trailing `context` parameter (default `Dispatchers.IO`) and run the blocking work inside it:
+
+```kotlin
+val rowsAffected = connection.execute(
+    sql = "UPDATE users SET active = :active WHERE id = :id",
+    "active" to false,
+    "id" to 1
+)
+
+val user: User? = connection.querySingle(
+    sql = "SELECT id, name FROM users WHERE id = :id",
+    "id" to 1
+)
+```
+
+`querySingle` returns `null` when the query yields no results and throws if it yields more than one, exactly like the core function.
+
 ### Cancellation
 
 When the coroutine collecting a `queryAsFlow` flow is cancelled, Kapper closes the result set and cancels the underlying statement. `queryAsFlow` sets a fetch size (1000 rows by default) so the database driver can abandon an in-flight query rather than draining the whole result set first.

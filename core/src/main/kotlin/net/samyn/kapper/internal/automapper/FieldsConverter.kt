@@ -1,11 +1,14 @@
 package net.samyn.kapper.internal.automapper
 
+import net.samyn.kapper.DbFlavour
 import net.samyn.kapper.Field
 import java.sql.JDBCType
 import java.sql.ResultSet
 import java.time.OffsetDateTime
 import java.time.OffsetTime
 import java.time.ZonedDateTime
+
+private val temporalJdbcTypes = setOf(JDBCType.TIME, JDBCType.TIME_WITH_TIMEZONE, JDBCType.TIMESTAMP, JDBCType.TIMESTAMP_WITH_TIMEZONE)
 
 internal val offsetTypes = setOf(OffsetDateTime::class.java, OffsetTime::class.java, ZonedDateTime::class.java)
 
@@ -29,6 +32,9 @@ class FieldsConverter(
         target: Class<*>?,
     ): Any? =
         when {
+            field.dbFlavour == DbFlavour.SQLITE && target in offsetTypes &&
+                field.type in temporalJdbcTypes ->
+                resultSet.getObject(field.columnIndex).let { if (it is String) it else converter.convert(field, resultSet) }
             target == OffsetTime::class.java &&
                 (field.type == JDBCType.TIME_WITH_TIMEZONE || field.typeName.equals("timetz", true)) ->
                 resultSet.getObject(field.columnIndex, OffsetTime::class.java)
