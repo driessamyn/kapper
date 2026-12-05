@@ -222,6 +222,7 @@ A JDBC `Connection` is not thread-safe. Do not share one connection across threa
 Pass a positive `batchSize` to flush large input iterables in bounded chunks. The returned `LongArray` holds the JDBC update counts in input order. Use a transaction when all chunks must commit together.
 
 ```kotlin
+val names = listOf("Ada", "Grace")
 val counts = connection.executeAll("INSERT INTO users(name) VALUES (:name)", names, 500, "name" to { it })
 ```
 
