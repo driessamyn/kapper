@@ -75,4 +75,5 @@ org.jetbrains:annotations:23.0.0=compileClasspath,runtimeClasspath,testCompileCl
 org.slf4j:slf4j-api:2.0.17=compileClasspath,testCompileClasspath
 org.slf4j:slf4j-api:2.0.20=runtimeClasspath,testRuntimeClasspath
 org.slf4j:slf4j-api:2.0.4=ktlint
+org.xerial:sqlite-jdbc:3.51.2.0=runtimeClasspath,testRuntimeClasspath
 empty=annotationProcessor,implementationDependenciesMetadata,kotlinCompilerPluginClasspath,kotlinNativeCompilerPluginClasspath,kotlinScriptDefExtensions,testAnnotationProcessor,testImplementationDependenciesMetadata,testKotlinScriptDefExtensions

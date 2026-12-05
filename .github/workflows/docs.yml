@@ -8,6 +8,10 @@ on:
       - 'core/src/**'
       - 'coroutines/src/**'
       - 'docs-snippets/**'
+      - 'datetime/src/**'
+      - 'kapper-test/src/**'
+      - 'buildSrc/**'
+      - 'build.gradle.kts'
   release:
     types: [published]
   workflow_dispatch:
@@ -70,6 +74,19 @@ jobs:
         run: |
           git diff --exit-code -- docs/_generated docs/guide/snippets.md
           git ls-files --others --exclude-standard -- docs/_generated docs/guide/snippets.md | grep -q . && { echo "Untracked generated snippet file(s) present:"; git ls-files --others --exclude-standard -- docs/_generated docs/guide/snippets.md; exit 1; } || true
+
+      - name: Generate llms.txt suite
+        run: npm run generate:llms
+        working-directory: docs
+
+      - name: Verify generated llms files are up to date
+        run: |
+          git diff --exit-code -- docs/public/llms.txt docs/public/llms-full.txt docs/public/llms
+          git ls-files --others --exclude-standard -- docs/public/llms.txt docs/public/llms-full.txt docs/public/llms | grep -q . && { echo "Untracked generated llms file(s) present:"; git ls-files --others --exclude-standard -- docs/public/llms.txt docs/public/llms-full.txt docs/public/llms; exit 1; } || true
+
+      - name: Validate llms.txt layout
+        run: npm run validate:llms
+        working-directory: docs
 
       - name: Build documentation
         run: npm run build

@@ -7,6 +7,7 @@ plugins {
 dependencies {
     implementation(project(":kapper"))
     implementation(project(":kapper-coroutines"))
+    implementation(project(":kapper-test"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.hikari)
 }
