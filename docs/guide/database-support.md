@@ -1,23 +1,56 @@
 # Database Support
 
-Kapper is designed to work with any JDBC-compatible database, it simply extends the JDBC APIs.
-We test Kapper against some standard DBs, but it has been proven to work against many more.
+Kapper extends the standard JDBC `Connection` API. Compatibility depends on the driver and how
+Kapper maps that driver’s parameters and result types. The tiers below describe the databases we test.
 
-## Supported Databases
+## Support Tiers
 
-Kapper officially supports and is tested against:
+Every database we know about falls into one of three tiers:
 
-* PostgreSQL
-* MySQL
-* SQLite
-* MS SQL Server
-* Oracle
-* DuckDB
+| Tier | Meaning |
+|------|---------|
+| **1 — Tested** | The full integration test suite runs against the database in CI on pushes to `main` and pull requests targeting `main` or `feature/*`. |
+| **2 — Compatibility** | The same suite runs against the database daily, on manual dispatch, and on pull requests labelled `run-compat-tests`. |
+| **3 — Untested** | We run no tests against the database. Driver capabilities and Kapper’s resolved database flavour can both affect behaviour. |
+
+### Tier 1 — Tested in CI
+
+| Database | How it is tested |
+|----------|------------------|
+| PostgreSQL | Testcontainers container, `./gradlew integrationTest -Ddb=POSTGRESQL` |
+| MySQL | Testcontainers container, `-Ddb=MYSQL` |
+| SQLite | In-process, no container, `-Ddb=SQLITE` |
+| MS SQL Server | Testcontainers container, `-Ddb=MSSQLSERVER` |
+| Oracle | Testcontainers container, `-Ddb=ORACLE` |
+| DuckDB | In-process, no container, `-Ddb=DUCKDB` |
+
+### Tier 2 — Compatibility tested
+
+| Database | Flavour it resolves to |
+|----------|------------------------|
+| MariaDB | MySQL |
+| TiDB | MySQL |
+| StarRocks | MySQL |
+| CockroachDB | PostgreSQL |
+| YugabyteDB | PostgreSQL |
+| Firebird | `FIREBIRD` (dedicated flavour) |
+
+These databases run the same integration suite as tier 1, but on a schedule rather than on every
+push. A database stays in this tier when it is wire-compatible with a tier 1 database and the
+compatibility run has not surfaced a driver-specific defect.
+
+### Tier 3 — Untested
+
+Any other JDBC database. We make no claim about databases in this tier. For example, ClickHouse has
+a compatibility branch in the repository, but it is not merged and not tested, so it belongs here.
+
+If you use Kapper with a tier 3 database and it works, please
+[open an issue](https://github.com/driessamyn/kapper/issues) so maintainers can evaluate it for compatibility testing.
 
 ## Connection Setup
 
-Kapper simply uses a standard DataSource, which can be provided by any supported library.
-Here as some examples using the Hikari Connection Pool:
+Kapper uses a standard `DataSource`, which can be provided by any connection-pooling library.
+Here are some examples using the Hikari connection pool:
 
 ### PostgreSQL
 ```kotlin
@@ -32,7 +65,7 @@ val dataSource = HikariDataSource().apply {
 ```kotlin
 val dataSource = HikariDataSource().apply {
     jdbcUrl = "jdbc:mysql://localhost:3306/mydb?allowMultiQueries=true"
-    username = "user" 
+    username = "user"
     password = "password"
 }
 ```
@@ -47,7 +80,7 @@ val dataSource = HikariDataSource().apply {
 ## Type Mapping
 
 Kapper automatically handles type conversion between many SQL and JVM/Kotlin types.
-When a type is not supprted, it can be supported through [custom mappers](mapping.md)
+When a type is not supported, it can be supported through [custom mappers](mapping.md).
 
 ### Array Support
 
@@ -68,12 +101,12 @@ See [Array Types](./mapping.md#array-types) in the mapping guide for details and
 
 ## Testing
 
-For testing, consider using:
-- **SQLite** for in-memory or file-based tests  
+For testing your Kapper-backed code, consider using:
+- **SQLite** for in-memory or file-based tests
 - **Testcontainers** for production-like integration tests
 
 ## Next Steps
 
 - [Installation](./installation.md) - Getting started
 - [Basic Usage](./basic-usage.md) - Your first queries
-- [Performance](../performance/) - Optimization tips
+- [Performance](../performance/) - Optimisation tips
