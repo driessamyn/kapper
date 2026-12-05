@@ -9,8 +9,9 @@
 | TEXT | `java.time.Period` |
 | TEXT | `java.time.Year` |
 | TEXT | `java.time.YearMonth` |
-| TEXT | `java.time.OffsetTime` |
-| TEXT | `java.time.OffsetDateTime` |
+| TIME | `java.time.OffsetTime` |
+| TIMESTAMP | `java.time.OffsetDateTime` |
 | TEXT | `java.time.ZonedDateTime` |
+| REAL | `java.math.BigInteger` |
 | TEXT | `java.math.BigInteger` |
 | BLOB | `byte[]` |

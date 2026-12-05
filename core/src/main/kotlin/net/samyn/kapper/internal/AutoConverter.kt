@@ -69,7 +69,7 @@ private fun String?.withColumnContext(context: ColumnContext?): String {
             }
             append("). Register a custom converter or alias the column.")
         }
-    return (this ?: "Conversion failed") + suffix
+    return if (this != null && suffix in this) this else (this ?: "Conversion failed") + suffix
 }
 
 private val converters: Map<Class<*>, (Any) -> Any> =
@@ -174,7 +174,7 @@ internal class RegisteredAutoConverter(private val registry: ConverterRegistry) 
                 is JdbcArrayValue -> value.elements
                 else -> value
             }
-        reader(target, context)?.let { return it.read(raw) }
+        reader(target, context)?.let { return it.read(raw.registeredReaderValue()) }
         if (target.isAnnotationPresent(JvmInline::class.java)) return convertValueClass(value, target.kotlin, context, this)
         if (value is VendorValue) throw unsupportedJdbcType(context?.field ?: value.field)
         if (target.isEnum) return convertEnum(raw, target, context)
