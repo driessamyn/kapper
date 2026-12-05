@@ -1,3 +1,4 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 @file:JvmSynthetic
 
 package net.samyn.kapper.internal
@@ -12,6 +13,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Date
 import java.util.UUID
+import kotlin.uuid.Uuid
+import kotlin.uuid.toKotlinUuid
 
 fun interface AutoConverter {
     fun convert(
@@ -66,6 +69,7 @@ private fun String?.withColumnContext(context: ColumnContext?): String {
 private val converters: Map<Class<*>, (Any) -> Any> =
     mapOf(
         UUID::class.java to ::convertUUID,
+        Uuid::class.java to { convertUUID(it).toKotlinUuid() },
         LocalDate::class.java to ::convertLocalDate,
         LocalDateTime::class.java to ::convertLocalDateTime,
         LocalTime::class.java to ::convertLocalTime,

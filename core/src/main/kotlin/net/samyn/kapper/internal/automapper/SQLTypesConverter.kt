@@ -1,3 +1,4 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 @file:JvmSynthetic
 
 package net.samyn.kapper.internal.automapper
@@ -19,6 +20,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.UUID
 import kotlin.reflect.KClass
+import kotlin.uuid.Uuid
+import kotlin.uuid.toJavaUuid
 
 fun interface SQLTypesConverter {
     fun convert(
@@ -263,6 +266,7 @@ fun PreparedStatement.setParameter(
                 DbFlavour.ORACLE -> setInt(index, if (value) 1 else 0)
                 else -> setBoolean(index, value)
             }
+        is Uuid -> return setParameter(index, value.toJavaUuid(), dbFlavour)
         is UUID ->
             when (dbFlavour) {
                 DbFlavour.MYSQL -> setString(index, value.toString())

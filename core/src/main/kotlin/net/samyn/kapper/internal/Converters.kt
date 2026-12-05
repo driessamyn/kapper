@@ -115,6 +115,7 @@ internal fun convertDate(value: Any): Date =
 
 internal fun convertUUID(value: Any): UUID =
     when (value) {
+        is UUID -> value
         is String -> {
             try {
                 UUID.fromString(value)
