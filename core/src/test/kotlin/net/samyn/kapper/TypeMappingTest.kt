@@ -10,6 +10,7 @@ import io.kotest.matchers.types.beInstanceOf
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import net.samyn.kapper.internal.RegisteredAutoConverter
 import net.samyn.kapper.internal.automapper.TagRecord
 import net.samyn.kapper.internal.automapper.VectorRecord
 import org.junit.jupiter.api.Test
@@ -51,6 +52,19 @@ class TypeMappingTest {
 
     data class Tags(val labels: List<String?>)
 
+    data class NonNullTags(val labels: List<String>)
+
+    data class NullableList(val labels: List<String>?)
+
+    data class AnyList(val labels: List<*>)
+
+    class FixedStringList : ArrayList<String>()
+
+    data class ConcreteList(val id: Int, val labels: FixedStringList = FixedStringList())
+
+    @JvmInline
+    value class WrappedDuration(val duration: Duration)
+
     data class Code(val value: String)
 
     data class CodedRow(val code: Code)
@@ -76,7 +90,7 @@ class TypeMappingTest {
 
     data class Column(val name: String, val type: JDBCType = JDBCType.VARCHAR, val typeName: String = type.name)
 
-    private class Jdbc(vararg columns: Column, row: Boolean = true) {
+    private class Jdbc(vararg columns: Column, row: Boolean = true, productName: String = "PostgreSQL") {
         val result = mockk<ResultSet>(relaxed = true)
         val statement = mockk<PreparedStatement>(relaxed = true)
         val connection = mockk<Connection>()
@@ -93,7 +107,7 @@ class TypeMappingTest {
             every { result.next() } returns row andThen false
             every { connection.metaData } returns
                 mockk<DatabaseMetaData> {
-                    every { databaseProductName } returns "PostgreSQL"
+                    every { databaseProductName } returns productName
                 }
             every { connection.prepareStatement(any()) } returns statement
             every { statement.executeQuery() } answers {
@@ -181,6 +195,9 @@ class TypeMappingTest {
             }
         registry.register(Code::class, codec)
         registry.get(Code::class.java) shouldBe codec
+        val fixed = Jdbc(Column("code", JDBCType.CHAR))
+        every { fixed.result.getString(1) } returns "code:ABC"
+        kapper.querySingle(CodedRow::class.java, fixed.connection, "SELECT code", emptyMap()) shouldBe CodedRow(Code("ABC"))
         val jdbc = Jdbc(Column("code"))
         every { jdbc.result.getString(1) } returns "code:ABC"
         kapper.querySingle(CodedRow::class.java, jdbc.connection, "SELECT code", emptyMap())?.code?.value shouldBe "ABC"
@@ -230,6 +247,9 @@ class TypeMappingTest {
         every { array.array } returns arrayOf("tag:one", null, "tag:two")
         every { jdbc.result.getArray(1) } returns array
         kapper.querySingle(Tags::class.java, jdbc.connection, "SELECT labels", emptyMap()) shouldBe Tags(listOf("one", null, "two"))
+        shouldThrow<KapperMappingException> {
+            kapper.querySingle(NonNullTags::class.java, jdbc.connection, "SELECT labels", emptyMap())
+        }.message shouldContain "non-null list element"
     }
 
     @Test
@@ -577,5 +597,134 @@ class TypeMappingTest {
         accounts.connection.execute("INSERT INTO accounts VALUES (:nickname)", "nickname" to Optional.empty<String>())
         verify { accounts.statement.setObject(1, null) }
         accounts.connection.querySingle<Account>("SELECT id, nickname FROM accounts") shouldBe Account(AccountId(24), Optional.empty())
+    }
+
+    @Test
+    fun `scoped sequences apply the fetch hint and close after a partial read`() {
+        val jdbc = Jdbc(Column("name"))
+        every { jdbc.result.getString(1) } returns "first"
+        val mapper: (Row) -> String = { it.resultSet.getString(1) }
+
+        jdbc.connection.withQuerySequence("SELECT name", fetchSize = 25, mapper = mapper) {
+            verify(exactly = 0) { jdbc.result.next() }
+            it.first()
+        } shouldBe "first"
+        verify { jdbc.statement.fetchSize = 25 }
+        verify { jdbc.result.close() }
+        verify { jdbc.statement.close() }
+
+        jdbc.connection.withQuerySequence("SELECT name", mapper = mapper) { it.first() } shouldBe "first"
+        verify { jdbc.statement.fetchSize = 0 }
+    }
+
+    @Test
+    fun `SQLite temporal columns use their serialized offset or fall back to JDBC conversion`() {
+        val jdbc = Jdbc(Column("moment", JDBCType.TIMESTAMP, "TIMESTAMP"), productName = "SQLite")
+        val offset = OffsetDateTime.parse("2026-12-01T12:00:00+01:00")
+        every { jdbc.result.getObject(1) } returns offset.toString() andThen null
+        every { jdbc.result.getTimestamp(1) } returns null
+
+        jdbc.connection.querySingleValue<OffsetDateTime>("SELECT moment") shouldBe offset
+        jdbc.connection.querySingleValue<Optional<OffsetDateTime>>("SELECT moment") shouldBe Optional.empty<OffsetDateTime>()
+
+        val text = Jdbc(Column("moment"), productName = "SQLite")
+        every { text.result.getString(1) } returns offset.toString()
+        text.connection.querySingleValue<OffsetDateTime>("SELECT moment") shouldBe offset
+        text.connection.querySingleValue<String>("SELECT moment") shouldBe offset.toString()
+        verify(exactly = 0) { text.result.getObject(1) }
+    }
+
+    @Test
+    fun `integral JDBC real numbers map exactly to BigInteger`() {
+        val jdbc = Jdbc(Column("amount", JDBCType.DOUBLE))
+        every { jdbc.result.getDouble(1) } returns 42.0 andThen 42.5
+        jdbc.connection.querySingleValue<BigInteger>("SELECT amount") shouldBe BigInteger.valueOf(42)
+        shouldThrow<KapperParseException> { jdbc.connection.querySingleValue<BigInteger>("SELECT amount") }
+    }
+
+    @Test
+    fun `Kotlin UUID collections and arrays bind the native PostgreSQL UUID type`() {
+        val jdbc = Jdbc()
+        val id = UUID.randomUUID()
+        val sqlArray = mockk<java.sql.Array>(relaxed = true)
+        every { jdbc.statement.connection } returns jdbc.connection
+        every { jdbc.connection.createArrayOf("uuid", any()) } returns sqlArray
+        for (ids in listOf(listOf(id.toKotlinUuid(), null), listOf(id, null), arrayOf(id.toKotlinUuid(), null), arrayOf(id, null))) {
+            jdbc.connection.execute("INSERT INTO t VALUES (:ids)", "ids" to ids)
+        }
+        verify(exactly = 4) { jdbc.connection.createArrayOf("uuid", match { it.contentEquals(arrayOf(id, null)) }) }
+    }
+
+    @Test
+    fun `omitted record Optional is empty`() {
+        val jdbc = Jdbc(Column("labels", JDBCType.ARRAY))
+        val array = mockk<java.sql.Array>(relaxed = true)
+        every { array.array } returns arrayOf("one")
+        every { jdbc.result.getArray(1) } returns array
+        jdbc.connection.querySingle<TagRecord>("SELECT labels") shouldBe TagRecord(listOf("one"), Optional.empty())
+    }
+
+    @Test
+    fun `strict mapping rejects a missing required constructor column before reading any rows`() {
+        val jdbc = Jdbc(Column("name"), row = false)
+        shouldThrow<KapperMappingException> {
+            Kapper.createInstance(strict = true).query(Defaults::class.java, jdbc.connection, "SELECT name", emptyMap())
+        }.message shouldContain "non-optional constructor parameters are missing: [id]"
+        verify(exactly = 0) { jdbc.result.next() }
+    }
+
+    @Test
+    fun `value class conversion reports the column once`() {
+        val jdbc = Jdbc(Column("duration"))
+        every { jdbc.result.getString(1) } returns "not a duration"
+        val failure =
+            shouldThrow<KapperParseException> {
+                jdbc.connection.querySingleValue<WrappedDuration>("SELECT duration")
+            }
+        Regex("column 'duration'").findAll(failure.message.orEmpty()).count() shouldBe 1
+    }
+
+    @Test
+    fun `declared list nullability distinguishes null columns and elements`() {
+        val jdbc = Jdbc(Column("labels", JDBCType.ARRAY))
+        val array = mockk<java.sql.Array>(relaxed = true)
+        every { array.array } returns arrayOf("one") andThen arrayOf("one", null)
+        every { jdbc.result.getArray(1) } returns array andThen array andThen null
+
+        jdbc.connection.querySingle<NonNullTags>("SELECT labels") shouldBe NonNullTags(listOf("one"))
+        jdbc.connection.querySingle<AnyList>("SELECT labels") shouldBe AnyList(listOf("one", null))
+        jdbc.connection.querySingle<NullableList>("SELECT labels") shouldBe NullableList(null)
+
+        val idOnly = Jdbc(Column("id", JDBCType.INTEGER))
+        every { idOnly.result.getInt(1) } returns 7
+        idOnly.connection.querySingle<ConcreteList>("SELECT id") shouldBe ConcreteList(7)
+    }
+
+    @Test
+    fun `a vendor character array is normalized for registered readers`() {
+        val kapper = Kapper.createInstance()
+        kapper.converterRegistry.register(
+            Code::class,
+            object : Converter<Code> {
+                override fun read(value: Any): Code = Code(value as String)
+
+                override fun write(value: Code): Any = value.value
+            },
+            jdbcTypeName = "custom_code",
+        )
+        val jdbc = Jdbc(Column("code", JDBCType.OTHER, "custom_code"))
+        every { jdbc.result.getObject(1) } returns charArrayOf('A', 'B')
+
+        kapper.querySingle(CodedRow::class.java, jdbc.connection, "SELECT code", emptyMap()) shouldBe CodedRow(Code("AB"))
+
+        kapper.converterRegistry.register(
+            String::class,
+            object : Converter<String> {
+                override fun read(value: Any): String = (value as String).lowercase()
+
+                override fun write(value: String): Any = value
+            },
+        )
+        RegisteredAutoConverter(kapper.converterRegistry).convert(charArrayOf('A', 'B'), String::class.java) shouldBe "ab"
     }
 }

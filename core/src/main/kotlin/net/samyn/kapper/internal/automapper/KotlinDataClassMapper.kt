@@ -35,6 +35,7 @@ private data class PropertyData<T : Any>(
     val type: KClass<T>,
     val javaType: Class<*> = type.java,
     val elementType: Type? = null,
+    val rejectsNullListElements: Boolean = false,
 )
 
 /**
@@ -73,12 +74,18 @@ class KotlinDataClassMapper<T : Any>(
                     ?: throw KapperMappingException("No primary constructor found for ${it.name}")
             val properties =
                 constructor.parameters.associate { p ->
+                    val propertyType = p.type.classifier as KClass<T>
                     p.name.normalisedColumnName() to
                         PropertyData(
                             p,
                             p.isOptional,
-                            p.type.classifier as KClass<T>,
+                            propertyType,
                             elementType = p.type.elementType(),
+                            rejectsNullListElements =
+                                propertyType.isList() &&
+                                    p.type.arguments.firstOrNull()?.type?.let {
+                                        it.classifier is KClass<*> && !it.isMarkedNullable
+                                    } == true,
                         )
                 } as Map<String, PropertyData<Any>>
             val offsetTypes =
@@ -135,12 +142,18 @@ class KotlinDataClassMapper<T : Any>(
         binding: ColumnBinding<T>,
     ): Any? {
         val property = binding.property
-        return typesConverter.convertMappedValue(value, property.javaType, binding.context, property.elementType)
+        val converted = typesConverter.convertMappedValue(value, property.javaType, binding.context, property.elementType)
+        if (property.rejectsNullListElements && converted is List<*> && converted.any { it == null }) {
+            throw KapperMappingException("Column '${binding.context.label}' contains NULL for a non-null list element.")
+        }
+        return converted
     }
 
     internal fun validate(fields: Map<String, Field>) {
         validateUnmatchedColumns(fields, reflectionData.properties.keys)
         val returnedNames = fields.keys.mapTo(mutableSetOf()) { it.normalisedColumnName() }
+        val required = reflectionData.properties.filter { (name, property) -> !property.isOptional && name !in returnedNames }
+        if (required.isNotEmpty()) throw KapperMappingException(mappingFailureMessage(required.keys.toList(), fields))
         val defaulted = reflectionData.properties.filter { (name, property) -> property.isOptional && name !in returnedNames }
         if (defaulted.isNotEmpty()) {
             val names = defaulted.values.joinToString { it.kProp.name.orEmpty() }
