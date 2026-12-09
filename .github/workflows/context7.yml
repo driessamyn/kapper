@@ -1,0 +1,40 @@
+name: Context7 verification
+
+# Enable after the SQL tokenizer ships, llms.txt resolves at the domain root, and the library is indexed.
+
+on:
+  pull_request:
+    paths: ['docs/scripts/verify-context7*', '.github/workflows/context7.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: node --test docs/scripts/verify-context7.test.mjs
+
+  verify:
+    name: Verify Context7 index
+    needs: test
+    if: github.event_name != 'pull_request' && vars.CONTEXT7_REFRESH_ENABLED == 'true'
+    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v4
+        with:
+          node-version: 20
+
+      - name: Refresh and verify the index
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: node docs/scripts/verify-context7.mjs

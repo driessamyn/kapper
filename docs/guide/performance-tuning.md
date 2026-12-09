@@ -40,7 +40,7 @@ val users = listOf(
 )
 
 connection.executeAll(
-    "INSERT INTO users(name, email, age) VALUES(:name, :email, :age)",
+    "INSERT INTO users(name, email) VALUES(:name, :email)",
     users,
     "name" to User::name,
     "email" to User::email,
@@ -50,7 +50,7 @@ connection.executeAll(
 ## Memory Management
 
 ### Close Resources
-Kapper handles resource cleanup automatically when using `connection.use { }` blocks.
+Kapper closes the statements and result sets it creates. Use `connection.use { }` to close the caller-owned connection.
 
 ## Benchmarks
 

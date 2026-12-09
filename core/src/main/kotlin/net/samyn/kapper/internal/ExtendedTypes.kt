@@ -204,9 +204,10 @@ internal fun jdbcParameterValue(
                     is Enum<*> -> value.name
                     is Optional<*> -> jdbcParameterValue(value.orElse(null), registry)
                     is Uuid -> value.toJavaUuid()
-                    is Collection<*> -> if (value.any { it is Uuid }) value.map { it.jdbcUuid() } else value
+                    is Collection<*> ->
+                        if (value.any(::needsArrayElementConversion)) value.map { jdbcArrayElement(it, registry) } else value
                     is Array<*> ->
-                        if (value.any { it is Uuid }) Array(value.size) { value[it].jdbcUuid() } else value
+                        if (value.any(::needsArrayElementConversion)) Array(value.size) { jdbcArrayElement(value[it], registry) } else value
                     is BigInteger -> BigDecimal(value)
                     is ZonedDateTime, is Duration, is Period, is Year, is YearMonth, is kotlin.time.Instant -> value.toString()
                     else ->
@@ -223,4 +224,10 @@ internal fun jdbcParameterValue(
         }
     }
 
-private fun Any?.jdbcUuid(): Any? = if (this is Uuid) toJavaUuid() else this
+private fun needsArrayElementConversion(value: Any?): Boolean =
+    value != null && (value is Uuid || value.javaClass.isAnnotationPresent(JvmInline::class.java))
+
+private fun jdbcArrayElement(
+    value: Any?,
+    registry: ConverterRegistry,
+): Any? = if (needsArrayElementConversion(value)) jdbcParameterValue(value, registry) else value

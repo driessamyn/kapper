@@ -727,4 +727,17 @@ class TypeMappingTest {
         )
         RegisteredAutoConverter(kapper.converterRegistry).convert(charArrayOf('A', 'B'), String::class.java) shouldBe "ab"
     }
+
+    @Test
+    fun `SQL array parameters bind Kotlin value classes through their underlying type`() {
+        val jdbc = Jdbc()
+        every { jdbc.statement.connection } returns jdbc.connection
+        every { jdbc.connection.createArrayOf("int4", any()) } returns mockk<java.sql.Array>(relaxed = true)
+        val account = AccountId(24)
+
+        jdbc.connection.execute("INSERT INTO accounts VALUES (:ids)", "ids" to listOf(account, null))
+        jdbc.connection.execute("INSERT INTO accounts VALUES (:ids)", "ids" to arrayOf(null, account))
+        verify { jdbc.connection.createArrayOf("int4", match { it.contentEquals(arrayOf(24, null)) }) }
+        verify { jdbc.connection.createArrayOf("int4", match { it.contentEquals(arrayOf(null, 24)) }) }
+    }
 }

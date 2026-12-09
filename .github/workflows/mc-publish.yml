@@ -39,4 +39,4 @@ jobs:
           GPG_SIGNING_PASSPHRASE: ${{ secrets.GPG_SIGNING_PASSPHRASE }}
           MAVEN_USERNAME: ${{ secrets.OSSRH_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.OSSRH_TOKEN }}
-        run: ./gradlew :kapper:deployCentralPortal :kapper-coroutines:deployCentralPortal :kapper-datetime:deployCentralPortal --info
+        run: ./gradlew :kapper:deployCentralPortal :kapper-coroutines:deployCentralPortal :kapper-datetime:deployCentralPortal :kapper-test:deployCentralPortal --info

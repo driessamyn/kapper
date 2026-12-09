@@ -37,7 +37,8 @@ features:
     details: Idiomatic Kotlin with coroutines support, data class mapping, and Java record compatibility.
   - icon: 🗄️
     title: Database Agnostic
-    details: Support for PostgreSQL, MySQL, SQLite, Oracle, MS SQL Server and probably many others.
+    details: Tested against PostgreSQL, MySQL, SQLite, Oracle, MS SQL Server and DuckDB, with scheduled compatibility runs for six more.
+    link: /guide/database-support
   - icon: 🤝
     title: Delightful for humans and agents
     details: SQL-first and free of magic, with errors that explain themselves. An agent gets it right first time as often as you do.

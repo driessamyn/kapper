@@ -187,7 +187,9 @@ try {
         println("User not found")
     }
 } catch (e: SQLException) {
-    println("Database error: ${e.message}")
+    println("Statement setup or execution error: ${e.message}")
+} catch (e: KapperQueryException) {
+    println("Result read error: ${e.message}")
 } catch (e: KapperMappingException) {
     println("Mapping error: ${e.message}")
 }

@@ -7,7 +7,7 @@ fun dataSource(
     url: String,
     user: String,
     secret: String,
-): DataSource =
+): HikariDataSource =
     HikariDataSource(
         HikariConfig().apply {
             jdbcUrl = url
