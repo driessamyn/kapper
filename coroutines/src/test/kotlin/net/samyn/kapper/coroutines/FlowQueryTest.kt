@@ -18,6 +18,7 @@ import net.samyn.kapper.Kapper
 import net.samyn.kapper.KapperMappingException
 import net.samyn.kapper.KapperQueryException
 import net.samyn.kapper.Mapper
+import net.samyn.kapper.internal.Query
 import net.samyn.kapper.internal.executeQuery
 import net.samyn.kapper.internal.extractFields
 import org.junit.jupiter.api.AfterAll
@@ -152,9 +153,11 @@ class FlowQueryTest {
         val sqlFailure = SQLException("Driver cannot read column count")
         every { resultSet.metaData.columnCount } throws sqlFailure
         runBlocking {
-            shouldThrow<KapperQueryException> {
-                connection.queryAsFlow<String>("SELECT name").toList()
-            }.cause shouldBe sqlFailure
+            val thrown =
+                shouldThrow<KapperQueryException> {
+                    connection.queryAsFlow<String>("SELECT name").toList()
+                }
+            generateSequence(thrown as Throwable?) { it.cause }.last() shouldBe sqlFailure
         }
         verify { resultSet.close() }
     }
@@ -220,13 +223,18 @@ class FlowQueryTest {
         val ex = SQLException("test")
         every { resultSet.next() } throws ex
         runBlocking {
-            shouldThrow<KapperQueryException> {
-                connection.queryAsFlow<Hero>(
-                    queryTemplate,
-                    mapper,
-                    "id" to 1,
-                ).collect {}
-            }.cause shouldBe ex
+            val thrown =
+                shouldThrow<KapperQueryException> {
+                    connection.queryAsFlow<Hero>(
+                        queryTemplate,
+                        mapper,
+                        "id" to 1,
+                    ).collect {}
+                }
+            // The flow body runs on the flowOn dispatcher, so the exception crosses a coroutine
+            // boundary. When JVM assertions are enabled, kotlinx.coroutines' stack-trace recovery
+            // replaces it with a copy chained to the original, so assert on the root cause.
+            generateSequence(thrown as Throwable?) { it.cause }.last() shouldBe ex
         }
     }
 
@@ -266,5 +274,21 @@ class FlowQueryTest {
             ).toList()
         }
         verify { connection.executeQuery(any(), any(), 1000) }
+    }
+
+    @Test
+    fun `six-argument queryFlow delegates to the context-aware implementation`() {
+        val caller = Thread.currentThread()
+        var worker: Thread? = null
+        val recordingMapper: (ResultSet, Map<String, Field>) -> Hero = { rs, fields ->
+            worker = Thread.currentThread()
+            mapper(rs, fields)
+        }
+        runBlocking {
+            queryFlow(connection, Query(queryTemplate), mapOf("id" to 1), 1000, recordingMapper, queryTemplate)
+                .toList() shouldBe listOf(result)
+        }
+        (worker != null && worker !== caller) shouldBe true
+        verify { connection.executeQuery(any(), any(), any()) }
     }
 }
