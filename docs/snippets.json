@@ -2,7 +2,7 @@
   "$comment": "Snippet inventory. The contract between the compiled snippets and the docs. `file` is repo-relative; `region` is the marker in the Kotlin source. `prelude` is the shared types and imports rendered once above the snippets. Entries with `status: todo` are skipped by the extractor until they are written.",
   "prelude": {
     "title": "Setup",
-    "description": "The types and imports the snippets below rely on.",
+    "description": "The shared types and imports for these examples. See [Installation](./installation.md) for the dependencies, including kapper-test for the testing example.",
     "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/Snippets.kt",
     "region": "prelude"
   },
@@ -28,6 +28,6 @@
     { "id": "flow", "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/CoroutineSnippets.kt", "region": "flow", "title": "Flow", "description": "Stream results as a cold Flow.", "tags": ["coroutines"], "pages": ["guide/coroutines", "guide/snippets"] },
     { "id": "connection-setup", "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/SetupSnippets.kt", "region": "connection-setup", "title": "Connection setup", "description": "Create a pooled DataSource.", "tags": ["setup"], "pages": ["guide/quick-start", "guide/snippets"] },
     { "id": "error-handling", "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/SetupSnippets.kt", "region": "error-handling", "title": "Error handling", "description": "Handle a mapping failure.", "tags": ["setup"], "pages": ["guide/basic-usage", "guide/snippets"] },
-    { "id": "testing", "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/SetupSnippets.kt", "region": "testing", "title": "Testing", "description": "Use the in-memory test harness.", "tags": ["setup", "testing"], "pages": ["guide/snippets"], "status": "todo" }
+    { "id": "testing", "file": "docs-snippets/src/main/kotlin/net/samyn/kapper/snippets/SetupSnippets.kt", "region": "testing", "title": "Testing", "description": "Use the in-memory test harness.", "tags": ["setup", "testing"], "pages": ["guide/snippets"] }
   ]
 }

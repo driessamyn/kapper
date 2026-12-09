@@ -31,7 +31,7 @@ It does _not_ hide SQL, instead it embraces the fact that SQL is the best langua
 - **Extensibility**: The Kapper API is implemented as extension functions on the `java.sql.Connection` interface, allowing seamless integration with existing JDBC code.
 - **Lightweight**: Kapper has minimal external dependencies, focusing on providing core functionality without bloat.
 - **Fast**: Kapper's extension design means that it is possible to match "raw" JDBC performance, while its auto-mapper equals or outperforms other ORMs.
-- **Supported DBs**: PostgreSQL, MySQL, SQLite, Oracle, MS SQL Server, and because it is _just_ an extension, probably many others.
+- **Supported DBs**: PostgreSQL, MySQL, SQLite, Oracle, MS SQL Server, DuckDB in CI, plus MariaDB, TiDB, StarRocks, CockroachDB, YugabyteDB and Firebird on a compatibility schedule. See [Database Support](./database-support.md) for the full tiered matrix.
 
 ## Next Steps
 

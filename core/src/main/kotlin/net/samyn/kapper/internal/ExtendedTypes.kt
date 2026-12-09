@@ -66,7 +66,7 @@ internal val additionalConverters: Map<Class<*>, (Any) -> Any> =
         },
         OffsetTime::class.java to { OffsetTime.parse(it.asText()) },
         BigInteger::class.java to {
-            if (it is BigDecimal) it.toBigIntegerExact() else it.asText().toBigInteger()
+            if (it is Number) it.asText().toBigDecimal().toBigIntegerExact() else it.asText().toBigInteger()
         },
         Duration::class.java to { Duration.parse(it.asText()) },
         Period::class.java to { Period.parse(it.asText()) },
@@ -124,6 +124,13 @@ internal fun Type?.elementType(): Type? =
         else -> null
     }
 
+internal fun Any.registeredReaderValue(): Any =
+    when (this) {
+        is VendorValue -> value.registeredReaderValue()
+        is CharArray -> concatToString()
+        else -> this
+    }
+
 internal fun AutoConverter.convertMappedValue(
     value: Any?,
     target: Class<*>,
@@ -133,7 +140,7 @@ internal fun AutoConverter.convertMappedValue(
     val jdbcValue = if (value is JdbcArrayValue) value.elements else value
     if (jdbcValue != null && this is RegisteredAutoConverter) {
         reader(target, context)?.let { reader ->
-            return withConversionContext(context) { reader.read(if (jdbcValue is VendorValue) jdbcValue.value else jdbcValue) }
+            return withConversionContext(context) { reader.read(jdbcValue.registeredReaderValue()) }
         }
     }
     if (target == Optional::class.java) {
@@ -197,6 +204,10 @@ internal fun jdbcParameterValue(
                     is Enum<*> -> value.name
                     is Optional<*> -> jdbcParameterValue(value.orElse(null), registry)
                     is Uuid -> value.toJavaUuid()
+                    is Collection<*> ->
+                        if (value.any(::needsArrayElementConversion)) value.map { jdbcArrayElement(it, registry) } else value
+                    is Array<*> ->
+                        if (value.any(::needsArrayElementConversion)) Array(value.size) { jdbcArrayElement(value[it], registry) } else value
                     is BigInteger -> BigDecimal(value)
                     is ZonedDateTime, is Duration, is Period, is Year, is YearMonth, is kotlin.time.Instant -> value.toString()
                     else ->
@@ -212,3 +223,11 @@ internal fun jdbcParameterValue(
             }
         }
     }
+
+private fun needsArrayElementConversion(value: Any?): Boolean =
+    value != null && (value is Uuid || value.javaClass.isAnnotationPresent(JvmInline::class.java))
+
+private fun jdbcArrayElement(
+    value: Any?,
+    registry: ConverterRegistry,
+): Any? = if (needsArrayElementConversion(value)) jdbcParameterValue(value, registry) else value

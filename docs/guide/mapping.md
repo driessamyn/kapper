@@ -141,6 +141,7 @@ val users = connection.query<User>(
 ```
 
 **Limitations:**
+- Collections of Kotlin value classes bind through their underlying type when the driver supports that array element type.
 - Nested/multi-dimensional arrays are not supported
 - Primitive Kotlin arrays (IntArray, LongArray) are not supported as parameters - use `List<Int>`, `List<Long>` instead
 - Empty or all-null collections cannot be passed as parameters (the SQL element type cannot be inferred at runtime)
@@ -150,8 +151,8 @@ val users = connection.query<User>(
 
 ### Additional types
 
-Kapper maps `BigInteger` through SQL numeric values. Use an exact numeric column with enough
-precision for the values you store. It binds `OffsetDateTime` and `OffsetTime` as JDBC objects
+Kapper can read an integral `REAL` result as `BigInteger`, but the database may have rounded large
+integers before returning them. Use an exact numeric column with enough precision for stored values. It binds `OffsetDateTime` and `OffsetTime` as JDBC objects
 and reads them from timezone-aware columns through the driver. SQLite uses ISO text for offset
 types. Drivers may normalise offsets for timezone-aware columns.
 
@@ -308,14 +309,13 @@ data class Money(val amount: BigDecimal, val currency: String) {
 }
 
 // Register custom mapper
-Kapper.mapperRegistry.registerIfAbsent<Money> { rs, index ->
-    val value = rs.getString(index)
-    if (value != null) Money.parse(value) else null
+Kapper.mapperRegistry.registerIfAbsent<Money> { rs, _ ->
+    Money.parse(requireNotNull(rs.getString("amount")) { "amount must not be NULL" })
 }
 
 data class Order(
     val id: Long,
-    val amount: Money,  // Now uses custom mapper
+    val amount: Money,
     val currency: String
 )
 ```
@@ -327,10 +327,8 @@ class MoneyMapper : Mapper<Money> {
     override fun createInstance(
         resultSet: ResultSet,
         fields: Map<String, Field>,
-    ) : Money? {
-        val value = resultSet.getString("amount")
-        return if (value != null) Money.parse(value) else null
-    }
+    ): Money =
+        Money.parse(requireNotNull(resultSet.getString("amount")) { "amount must not be NULL" })
 }
 
 Kapper.mapperRegistry.registerIfAbsent<Money>(MoneyMapper())

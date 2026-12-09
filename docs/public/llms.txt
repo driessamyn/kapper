@@ -1,0 +1,31 @@
+# Kapper
+
+> Lightweight, Dapper-inspired ORM for Kotlin and the JVM. SQL-first, zero magic: extension functions on java.sql.Connection that map result sets to data classes and records.
+
+## Docs
+
+- [Introduction](https://driessamyn.github.io/kapper/llms/guide/index.md): What Kapper is and the philosophy behind it.
+- [Installation](https://driessamyn.github.io/kapper/llms/guide/installation.md): Gradle and Maven coordinates for every module.
+- [Quick Start](https://driessamyn.github.io/kapper/llms/guide/quick-start.md): From a DataSource to your first mapped query.
+- [Philosophy](https://driessamyn.github.io/kapper/llms/guide/philosophy.md): SQL first, minimal abstraction, transparency, performance, Kotlin-first.
+- [Framework Comparisons](https://driessamyn.github.io/kapper/llms/guide/framework-comparisons.md): Compare Kapper with other JVM database libraries.
+- [Basic Usage](https://driessamyn.github.io/kapper/llms/guide/basic-usage.md): Queries, statements and named parameters.
+- [Queries](https://driessamyn.github.io/kapper/llms/guide/queries.md): query, querySingle, custom mappers and error handling.
+- [Mapping](https://driessamyn.github.io/kapper/llms/guide/mapping.md): Auto-mapping to data classes and records, arrays and custom types.
+- [Transactions](https://driessamyn.github.io/kapper/llms/guide/transactions.md): withTransaction on Connection and DataSource.
+- [Snippets](https://driessamyn.github.io/kapper/llms/guide/snippets.md): One blessed, compiled example per common task.
+- [Coroutines](https://driessamyn.github.io/kapper/llms/guide/coroutines.md): Suspending calls, Flow streaming and the threading contract.
+- [Performance Tuning](https://driessamyn.github.io/kapper/llms/guide/performance-tuning.md): Fetch sizes, mappers and benchmark guidance.
+- [Database Support](https://driessamyn.github.io/kapper/llms/guide/database-support.md): The tiered support matrix and connection setup.
+- [Changelog](https://driessamyn.github.io/kapper/llms/changelog.md): Notable changes per release.
+
+## API
+
+- [kapper API reference](https://driessamyn.github.io/kapper/llms/api/kapper.md): Main ORM functionality
+- [kapper-coroutines API reference](https://driessamyn.github.io/kapper/llms/api/kapper-coroutines.md): Kotlin coroutines support
+- [kapper-datetime API reference](https://driessamyn.github.io/kapper/llms/api/kapper-datetime.md): kotlinx-datetime converters
+- [kapper-test API reference](https://driessamyn.github.io/kapper/llms/api/kapper-test.md): SQLite testing harness
+
+## Optional
+
+- [llms-full.txt](https://driessamyn.github.io/kapper/llms-full.txt): the complete documentation and API in one file.

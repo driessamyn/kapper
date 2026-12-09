@@ -9,6 +9,8 @@ about the repository, not the library's API.
 - `core/` — the `kapper` module (`net.samyn.kapper`). The public API is extension functions on
   `java.sql.Connection`.
 - `coroutines/` — the `kapper-coroutines` module (`net.samyn.kapper.coroutines`).
+- `kapper-test/` — the `kapper-test` module (`net.samyn.kapper.test`): an in-memory SQLite harness
+  for testing Kapper-backed code. Test tooling only, not an application database.
 - `benchmark/` — JMH benchmarks. Not published.
 - `examples/` — sample projects. Not published.
 - `buildSrc/` — shared Gradle convention plugins (`kapper.library-conventions`,
@@ -45,12 +47,18 @@ applied automatically when you build. Write code that ktlint accepts rather than
 
 ### Coverage
 
-The Kover gate requires **90% instruction coverage**, and `./gradlew check` fails below it. Add tests
-for new code. Unit tests go in `src/test`; integration tests go in `integrationTest`.
+Aim for **100% line and branch coverage on changed production code**. Inspect the uncovered lines
+and branch outcomes, then test each reachable case. For any remaining gap, record what is
+uncovered and why it cannot reasonably be tested. Keep exclusions narrow and document what makes
+the excluded code untestable. Passing the CI threshold alone is insufficient.
+
+The Kover gate requires **90% instruction coverage**, and `./gradlew check` enforces it. Unit tests
+live in `src/test`; integration tests live in `integrationTest`. Kover's current report measures unit
+tests, so add unit coverage for behaviour exercised only by integration tests when practical.
 
 ## Public API and stability
 
-- The public API is the `net.samyn.kapper` and `net.samyn.kapper.coroutines` packages.
+- The public API includes `net.samyn.kapper`, `net.samyn.kapper.coroutines`, `net.samyn.kapper.datetime`, and `net.samyn.kapper.test`.
 - **`net.samyn.kapper.internal` is not a stable API.** It is excluded from the published
   documentation and may change in any release. Do not depend on it from outside the module, and do
   not treat its current shape as a contract.

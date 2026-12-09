@@ -4,7 +4,7 @@ One blessed way to do each common task. Generated from compiled code; do not edi
 
 ## Setup
 
-The types and imports the snippets below rely on.
+The shared types and imports for these examples. See [Installation](./installation.md) for the dependencies, including kapper-test for the testing example.
 
 ```kotlin
 import com.zaxxer.hikari.HikariConfig
@@ -24,6 +24,7 @@ import net.samyn.kapper.query
 import net.samyn.kapper.queryRows
 import net.samyn.kapper.querySingle
 import net.samyn.kapper.querySingleValue
+import net.samyn.kapper.test.InMemoryDatabase
 import net.samyn.kapper.withQuerySequence
 
 data class User(
@@ -261,7 +262,7 @@ fun dataSource(
     url: String,
     user: String,
     secret: String,
-): DataSource =
+): HikariDataSource =
     HikariDataSource(
         HikariConfig().apply {
             jdbcUrl = url
@@ -286,6 +287,39 @@ fun loadUsers(dataSource: DataSource): List<User> =
         // Add context of your own and let it propagate rather than swallowing it.
         throw KapperMappingException("Could not load users: ${e.message}", e)
     }
+```
+
+## Testing
+
+Use the in-memory test harness.
+
+```kotlin
+fun userRoundTrip() {
+    data class User(val id: Int, val name: String)
+
+    InMemoryDatabase.create(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL
+        )
+        """.trimIndent(),
+    ).use { database ->
+        database.dataSource.getConnection().use { connection ->
+            connection.execute(
+                "INSERT INTO users (id, name) VALUES (:id, :name)",
+                "id" to 1,
+                "name" to "Superman",
+            )
+            val user: User? =
+                connection.querySingle<User>(
+                    "SELECT id, name FROM users WHERE name = :name",
+                    "name" to "Superman",
+                )
+            check(user == User(1, "Superman"))
+        }
+    }
+}
 ```
 
 ## Next Steps
