@@ -19,23 +19,30 @@ import javax.sql.DataSource
  *
  * **Example**:
  * ```kotlin
- * InMemoryDatabase.create(
- *     """
- *     CREATE TABLE users (
- *         id INTEGER PRIMARY KEY,
- *         name TEXT NOT NULL
- *     )
- *     """.trimIndent(),
- * ).use { db ->
- *     db.dataSource.getConnection().use { connection ->
- *         connection.execute(
- *             "INSERT INTO users (id, name) VALUES (:id, :name)",
- *             "id" to 1,
- *             "name" to "Superman",
+ * import net.samyn.kapper.execute
+ * import net.samyn.kapper.query
+ * import net.samyn.kapper.test.InMemoryDatabase
+ *
+ * data class User(val id: Int, val name: String)
+ *
+ * fun readUsers(): List<User> =
+ *     InMemoryDatabase.create(
+ *         """
+ *         CREATE TABLE users (
+ *             id INTEGER PRIMARY KEY,
+ *             name TEXT NOT NULL
  *         )
- *         val users = connection.query<User>("SELECT id, name FROM users")
+ *         """.trimIndent(),
+ *     ).use { db ->
+ *         db.dataSource.getConnection().use { connection ->
+ *             connection.execute(
+ *                 "INSERT INTO users (id, name) VALUES (:id, :name)",
+ *                 "id" to 1,
+ *                 "name" to "Superman",
+ *             )
+ *             connection.query<User>("SELECT id, name FROM users")
+ *         }
  *     }
- * }
  * ```
  *
  * @param schema SQL statements (typically `CREATE TABLE`) executed against the new database

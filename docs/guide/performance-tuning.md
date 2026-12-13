@@ -24,10 +24,9 @@ val dataSource = HikariDataSource().apply {
 ## Query Optimization
 
 ### Use Prepared Statements
-Kapper uses prepared statements by default, which provides:
-- SQL injection protection
-- Query plan caching
-- Better performance for repeated queries
+Kapper binds parameter values through prepared statements, keeping them separate from the SQL text.
+Each call creates and closes its statement. Plan reuse and performance depend on the driver and
+database configuration.
 
 ### Batch Operations
 Kapper supports batch updates using the `executeAll` function:
@@ -40,7 +39,7 @@ val users = listOf(
 )
 
 connection.executeAll(
-    "INSERT INTO users(name, email, age) VALUES(:name, :email, :age)",
+    "INSERT INTO users(name, email) VALUES(:name, :email)",
     users,
     "name" to User::name,
     "email" to User::email,
@@ -50,7 +49,7 @@ connection.executeAll(
 ## Memory Management
 
 ### Close Resources
-Kapper handles resource cleanup automatically when using `connection.use { }` blocks.
+Kapper closes the statements and result sets it creates. Use `connection.use { }` to close the caller-owned connection.
 
 ## Benchmarks
 

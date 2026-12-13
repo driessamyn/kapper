@@ -8,7 +8,7 @@ Add the coroutines dependency:
 
 ```kotlin
 dependencies {
-    implementation("net.samyn:kapper-coroutines:latest")
+    implementation("net.samyn:kapper-coroutines:%kapper_version%")
 }
 ```
 

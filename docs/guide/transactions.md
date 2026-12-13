@@ -22,7 +22,8 @@ The above is simply _syntax sugar_ for the code below.
 Kapper cuts down on boilerplate code, but doesn't stand in the way when full control is desired.
 
 ```kotlin
-connection.use { conn ->
+dataSource.connection.use { conn ->
+    val originalAutoCommit = conn.autoCommit
     try {
         conn.autoCommit = false
 
@@ -33,9 +34,15 @@ connection.use { conn ->
         )
 
         conn.commit()
-    } catch (e: SQLException) {
-        conn.rollback()
+    } catch (e: Exception) {
+        try {
+            conn.rollback()
+        } catch (rollbackError: Exception) {
+            e.addSuppressed(rollbackError)
+        }
         throw e
+    } finally {
+        conn.autoCommit = originalAutoCommit
     }
 }
 ```
@@ -47,8 +54,9 @@ When using [coroutines](coroutines.md), transactions work seamlessly:
 ```kotlin
 dataSource.withConnection { connection ->
     connection.withTransaction {
-        // Suspendable operations within a transaction
+        // The suspending query and execute overloads default to Dispatchers.IO.
         val user = connection.querySingle<User>("SELECT * FROM users WHERE id = :id", "id" to 1)
+            ?: error("User not found")
         connection.execute("UPDATE users SET last_seen = NOW() WHERE id = :id", "id" to user.id)
     }
 }

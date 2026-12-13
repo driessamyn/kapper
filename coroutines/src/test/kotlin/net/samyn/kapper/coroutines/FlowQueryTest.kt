@@ -289,6 +289,6 @@ class FlowQueryTest {
                 .toList() shouldBe listOf(result)
         }
         (worker != null && worker !== caller) shouldBe true
-        verify { connection.executeQuery(any(), any(), any()) }
+        verify { connection.executeQuery(Query(queryTemplate), mapOf("id" to 1), 1000) }
     }
 }

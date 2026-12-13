@@ -110,7 +110,9 @@ fun <T : Any> Connection.querySingle(
     vararg args: Pair<String, Any?>,
 ): T? = Kapper.instance.querySingle(clazz.java, this, sql, mapper, args.toMap())
 
-/** Maps a single-column result with at most one row to [T], or returns null for no rows. */
+/**
+ * Maps a single-column result to [T], returning null for no rows and throwing [KapperResultException] if more than one row matches.
+ */
 inline fun <reified T : Any> Connection.querySingleValue(
     sql: String,
     vararg args: Pair<String, Any?>,
@@ -119,7 +121,9 @@ inline fun <reified T : Any> Connection.querySingleValue(
     return querySingle(T::class, sql, mapper, *args)
 }
 
-/** Maps a single-column result with at most one row to [T], or returns null for no rows. */
+/**
+ * Maps a single-column result to [T], returning null for no rows and throwing [KapperResultException] if more than one row matches.
+ */
 fun <T : Any> Connection.querySingleValue(
     clazz: KClass<T>,
     sql: String,

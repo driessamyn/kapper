@@ -18,6 +18,16 @@ dependencies {
 }
 ```
 
+For the in-memory SQLite examples, add the test harness using the same version as core. The
+harness is available starting with the 2.2 release. For pre-release testing, use a matching
+snapshot from GitHub Packages.
+
+```kotlin
+dependencies {
+    testImplementation("net.samyn:kapper-test:$kapperVersion")
+}
+```
+
 For kotlinx-datetime mapping, add the optional `kapper-datetime` module and register its
 converters. See [kotlinx-datetime mappings](./mapping.md#kotlinx-datetime).
 

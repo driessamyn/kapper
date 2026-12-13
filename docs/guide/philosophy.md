@@ -48,7 +48,7 @@ val users = userRepository
 // Kapper extends existing JDBC APIs
 fun Connection.query<T>(...): List<T>
 fun Connection.querySingle<T>(...): T?
-fun Connection.execute(...): Long
+fun Connection.execute(...): Int
 ```
 
 This approach means:
@@ -133,7 +133,7 @@ data class User(
 )
 
 // Extension functions for natural APIs
-fun DataSource.withTransaction<T>(block: (Connection) -> T): T
+fun DataSource.withTransaction(block: (Connection) -> Unit): Unit
 
 // Coroutines support (with kapper-coroutines)
 suspend fun getUsers(): List<User> {
@@ -147,9 +147,9 @@ suspend fun getUsers(): List<User> {
 
 ```java
 // Works seamlessly with Java
-public List<User> getUsers() {
+public List<User> getUsers() throws SQLException {
     try (Connection conn = dataSource.getConnection()) {
-        return KapperJava.query(conn, "SELECT * FROM users", User.class);
+        return Kapper.getInstance().query(User.class, conn, "SELECT * FROM users", Map.of());
     }
 }
 
@@ -232,7 +232,7 @@ class UserRepository(private val dataSource: DataSource) {
         connection.querySingle<User>("SELECT * FROM users WHERE id = :userId", "userId" to id)
     }
     
-    fun save(user: User): Long = dataSource.connection.use { connection ->
+    fun save(user: User): Int = dataSource.connection.use { connection ->
         connection.execute("INSERT INTO users (name, email) VALUES (:name, :email)", 
             "name" to user.name, 
             "email" to user.email)
