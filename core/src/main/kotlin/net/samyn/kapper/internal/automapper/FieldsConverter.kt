@@ -37,6 +37,7 @@ class FieldsConverter(
             field.dbFlavour == DbFlavour.SQLITE && target in offsetTypes &&
                 field.type in temporalJdbcTypes ->
                 resultSet.getObject(field.columnIndex).let {
+                    // For local text and numeric storage, let the driver apply its configured timestamp conversion.
                     if (it is String && !localTimestampText.matches(it)) it else converter.convert(field, resultSet)
                 }
             target == OffsetTime::class.java &&

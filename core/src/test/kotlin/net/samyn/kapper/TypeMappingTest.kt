@@ -59,6 +59,26 @@ class TypeMappingTest {
 
     data class AnyList(val labels: List<*>)
 
+    data class BoundedList<T : Any>(val labels: List<T>)
+
+    data class OptionalList(val labels: Optional<List<String>>)
+
+    data class NestedList(val labels: List<List<String>>)
+
+    data class NullableNestedList(val labels: List<List<String>?>)
+
+    data class UnknownOptional(val labels: Optional<*>)
+
+    @JvmInline
+    value class RecursiveList(val values: List<RecursiveList>)
+
+    data class RecursiveListRow(val labels: RecursiveList?)
+
+    @JvmInline
+    value class WrappedStrings(val value: List<String>)
+
+    data class WrappedList(val labels: WrappedStrings?)
+
     class FixedStringList(values: Collection<String> = emptyList()) : ArrayList<String>(values)
 
     data class ConcreteList(val id: Int, val labels: FixedStringList = FixedStringList())
@@ -741,5 +761,48 @@ class TypeMappingTest {
             },
         )
         RegisteredAutoConverter(kapper.converterRegistry).convert(charArrayOf('A', 'B'), String::class.java) shouldBe "ab"
+    }
+
+    @Test
+    fun `list nullability follows Kotlin type bounds and wrappers`() {
+        val jdbc = Jdbc(Column("labels", JDBCType.ARRAY))
+        val array = mockk<java.sql.Array>(relaxed = true)
+        every { jdbc.result.getArray(1) } returns array
+        every { array.array } returns arrayOf("one")
+        jdbc.connection.querySingle<BoundedList<String>>("SELECT labels") shouldBe BoundedList(listOf("one"))
+        jdbc.connection.querySingle<OptionalList>("SELECT labels") shouldBe OptionalList(Optional.of(listOf("one")))
+        jdbc.connection.querySingle<WrappedList>("SELECT labels") shouldBe WrappedList(WrappedStrings(listOf("one")))
+
+        every { array.array } returns arrayOf("one", null)
+        shouldThrow<KapperMappingException> { jdbc.connection.querySingle<BoundedList<String>>("SELECT labels") }
+        shouldThrow<KapperMappingException> { jdbc.connection.querySingle<OptionalList>("SELECT labels") }
+        shouldThrow<KapperMappingException> { jdbc.connection.querySingle<WrappedList>("SELECT labels") }
+
+        every { array.array } returns arrayOf(listOf("one"))
+        jdbc.connection.querySingle<NestedList>("SELECT labels") shouldBe NestedList(listOf(listOf("one")))
+        every { array.array } returns arrayOf(listOf("one", null))
+        shouldThrow<KapperMappingException> { jdbc.connection.querySingle<NestedList>("SELECT labels") }
+        shouldThrow<KapperMappingException> { jdbc.connection.querySingle<NullableNestedList>("SELECT labels") }
+
+        every { array.array } returns arrayOf(listOf("one"), null)
+        jdbc.connection.querySingle<NullableNestedList>("SELECT labels") shouldBe NullableNestedList(listOf(listOf("one"), null))
+        jdbc.connection.querySingle<UnknownOptional>("SELECT labels") shouldBe UnknownOptional(Optional.of(listOf(listOf("one"), null)))
+
+        every { jdbc.result.getArray(1) } returns null
+        jdbc.connection.querySingle<WrappedList>("SELECT labels") shouldBe WrappedList(null)
+        jdbc.connection.querySingle<RecursiveListRow>("SELECT labels") shouldBe RecursiveListRow(null)
+    }
+
+    @Test
+    fun `SQL array parameters bind Kotlin value classes through their underlying type`() {
+        val jdbc = Jdbc()
+        every { jdbc.statement.connection } returns jdbc.connection
+        every { jdbc.connection.createArrayOf("int4", any()) } returns mockk<java.sql.Array>(relaxed = true)
+        val account = AccountId(24)
+
+        jdbc.connection.execute("INSERT INTO accounts VALUES (:ids)", "ids" to listOf(account, null))
+        jdbc.connection.execute("INSERT INTO accounts VALUES (:ids)", "ids" to arrayOf(null, account))
+        verify { jdbc.connection.createArrayOf("int4", match { it.contentEquals(arrayOf(24, null)) }) }
+        verify { jdbc.connection.createArrayOf("int4", match { it.contentEquals(arrayOf(null, 24)) }) }
     }
 }

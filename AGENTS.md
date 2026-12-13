@@ -9,6 +9,8 @@ about the repository, not the library's API.
 - `core/` — the `kapper` module (`net.samyn.kapper`). The public API is extension functions on
   `java.sql.Connection`.
 - `coroutines/` — the `kapper-coroutines` module (`net.samyn.kapper.coroutines`).
+- `kapper-test/` — the `kapper-test` module (`net.samyn.kapper.test`): an in-memory SQLite harness
+  for testing Kapper-backed code. Test tooling only, not an application database.
 - `benchmark/` — JMH benchmarks. Not published.
 - `examples/` — sample projects. Not published.
 - `buildSrc/` — shared Gradle convention plugins (`kapper.library-conventions`,
@@ -56,7 +58,7 @@ tests, so add unit coverage for behaviour exercised only by integration tests wh
 
 ## Public API and stability
 
-- The public API is the `net.samyn.kapper` and `net.samyn.kapper.coroutines` packages.
+- The public API includes `net.samyn.kapper`, `net.samyn.kapper.coroutines`, `net.samyn.kapper.datetime`, and `net.samyn.kapper.test`.
 - **`net.samyn.kapper.internal` is not a stable API.** It is excluded from the published
   documentation and may change in any release. Do not depend on it from outside the module, and do
   not treat its current shape as a contract.

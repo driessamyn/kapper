@@ -17,11 +17,15 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
+import kotlin.reflect.KProperty1
 import kotlin.reflect.KType
+import kotlin.reflect.KTypeParameter
 import kotlin.reflect.full.allSupertypes
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.isSubtypeOf
 import kotlin.reflect.full.primaryConstructor
 import kotlin.reflect.full.starProjectedType
+import kotlin.reflect.jvm.isAccessible
 import kotlin.reflect.jvm.javaType
 
 private data class ReflectionData<T : Any>(
@@ -36,7 +40,7 @@ private data class PropertyData<T : Any>(
     val type: KClass<T>,
     val javaType: Class<*> = type.java,
     val elementType: Type? = null,
-    val rejectsNullListElements: Boolean = false,
+    val containsInvalidListElement: ((Any?) -> Boolean)? = null,
 )
 
 /**
@@ -50,6 +54,41 @@ private fun KType.listElementType(classifier: KClass<*>): KType? =
     } else {
         arguments.first().type
     }
+
+private fun KType.requiresNonNullElement(): Boolean =
+    !isMarkedNullable &&
+        when (val type = classifier) {
+            is KTypeParameter -> type.upperBounds.any { it.requiresNonNullElement() }
+            else -> true
+        }
+
+private fun KType.listNullCheck(valueClasses: Set<KClass<*>> = emptySet()): ((Any?) -> Boolean)? {
+    val classifier = classifier as? KClass<*> ?: return null
+    if (classifier.isList()) {
+        val element = listElementType(classifier) ?: return null
+        val rejectsNull = element.requiresNonNullElement()
+        val nested = element.listNullCheck(valueClasses)
+        if (!rejectsNull && nested == null) return null
+        return { value ->
+            value is List<*> &&
+                value.any { elementValue ->
+                    (elementValue == null && rejectsNull) || nested?.invoke(elementValue) == true
+                }
+        }
+    }
+    if (classifier == Optional::class) {
+        val nested = arguments.single().type?.listNullCheck(valueClasses) ?: return null
+        return { value -> nested((value as Optional<*>).orElse(null)) }
+    }
+    if (!classifier.isValue || classifier in valueClasses) return null
+    val parameter = classifier.primaryConstructor!!.parameters.single()
+    val nested = parameter.type.listNullCheck(valueClasses + classifier) ?: return null
+
+    @Suppress("UNCHECKED_CAST")
+    val property = classifier.declaredMemberProperties.single { it.name == parameter.name } as KProperty1<Any, *>
+    property.isAccessible = true
+    return { value -> value != null && nested(property.get(value)) }
+}
 
 private data class ColumnBinding<T : Any>(
     val valueIndex: Int,
@@ -85,7 +124,7 @@ class KotlinDataClassMapper<T : Any>(
                             p.isOptional,
                             propertyType,
                             elementType = elementType?.javaType,
-                            rejectsNullListElements = listType?.let { it.classifier is KClass<*> && !it.isMarkedNullable } == true,
+                            containsInvalidListElement = p.type.listNullCheck(),
                         )
                 } as Map<String, PropertyData<Any>>
             val offsetTypes =
@@ -143,7 +182,7 @@ class KotlinDataClassMapper<T : Any>(
     ): Any? {
         val property = binding.property
         val converted = typesConverter.convertMappedValue(value, property.javaType, binding.context, property.elementType)
-        if (property.rejectsNullListElements && converted is List<*> && converted.any { it == null }) {
+        if (property.containsInvalidListElement?.invoke(converted) == true) {
             throw KapperMappingException("Column '${binding.context.label}' contains NULL for a non-null list element.")
         }
         return converted
