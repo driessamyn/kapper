@@ -185,7 +185,7 @@ val ids = connection.executeGeneratedKeys("INSERT INTO users(name) VALUES (:name
 
 ### Streaming rows
 
-Consume the sequence inside the callback. Kapper closes its statement and result set when the callback exits, including after a partial read.
+Consume the sequence inside the callback. Kapper closes its statement and result set when the callback exits, including after a partial read. Pass a positive `fetchSize` to request incremental fetching from drivers that support it. PostgreSQL also requires an open transaction with auto-commit disabled.
 
 <!--@include: ../_generated/snippets/streaming.md-->
 
