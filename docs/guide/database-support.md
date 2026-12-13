@@ -62,7 +62,7 @@ val dataSource = HikariDataSource().apply {
 ### MySQL
 ```kotlin
 val dataSource = HikariDataSource().apply {
-    jdbcUrl = "jdbc:mysql://localhost:3306/mydb?allowMultiQueries=true"
+    jdbcUrl = "jdbc:mysql://localhost:3306/mydb"
     username = "user"
     password = "password"
 }
@@ -85,10 +85,10 @@ When a type is not supported, it can be supported through [custom mappers](mappi
 Array types are supported on a per-database basis:
 
 **PostgreSQL and DuckDB:**
-- Full support for `List<T>` parameters and result mapping
+- Bind `List<T>` parameters with at least one non-null element so Kapper can infer the SQL element type.
 - Supported element types: Int, Long, Short, Float, Double, Boolean, String, BigDecimal
 - PostgreSQL also supports UUID element type
-- Arrays can be null, contain null elements, or be empty (on result mapping)
+- Result arrays can be null, empty, or contain null elements where the mapped type allows them.
 - Example: `WHERE id = ANY(:ids)` with `"ids" to listOf(1, 2, 3)`
 
 **MySQL, SQLite, Oracle, MSSQL:**

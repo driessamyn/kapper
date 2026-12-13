@@ -19,7 +19,7 @@ val dataSource = HikariDataSource(HikariConfig().apply {
 
 ## Define Your Data Class
 
-Create a simple data class* that matches your database table:
+Create a data class that matches your database table.[^java-records]
 
 ```kotlin
 import java.util.UUID
@@ -32,7 +32,7 @@ data class SuperHero(
 )
 ```
 
-*Java record classes are also [supported](mapping.md#java-records-support).
+[^java-records]: Java record classes are also [supported](mapping.md#java-records-support).
 
 ## Create Your Table
 
@@ -51,6 +51,7 @@ CREATE TABLE super_heroes (
 
 ```kotlin
 import net.samyn.kapper.query
+import net.samyn.kapper.querySingle
 
 // Get all heroes
 val heroes = dataSource.connection.use {
@@ -149,7 +150,7 @@ dataSource.withTransaction { connection ->
 
 ## That's It!
 
-You're now ready to use Kapper in your application. For more other examples and more advanced usage:
+You're now ready to use Kapper in your application. For more examples and more advanced usage:
 
 - Explore [Examples](/examples/) for real-world patterns
 - Learn about [Coroutines Support](./coroutines.md) for async operations

@@ -119,6 +119,7 @@ class QuerySingleTest {
 
     @Test
     fun `explicit class querySingle maps the cursor on the supplied dispatcher`() {
+        val customResult = Hero(2, "Batman")
         var worker: Thread? = null
         val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable).also { worker = it } }
         executor.asCoroutineDispatcher().use { dispatcher ->
@@ -127,11 +128,11 @@ class QuerySingleTest {
                     connection.querySingle(Hero::class, queryTemplate, { _, columns ->
                         Thread.currentThread() shouldBe worker
                         columns shouldBe fields
-                        result
+                        customResult
                     }, "id" to 1, context = dispatcher)
                 }
 
-            mapped shouldBe result
+            mapped shouldBe customResult
             verify { statement.setInt(1, 1) }
         }
     }
@@ -148,14 +149,15 @@ class QuerySingleTest {
 
     @Test
     fun `explicit class custom querySingle uses the default dispatcher`() {
+        val customResult = Hero(2, "Batman")
         val caller = Thread.currentThread()
         val mapped =
             runBlocking {
                 connection.querySingle(Hero::class, queryTemplate, { _, _ ->
                     (Thread.currentThread() !== caller) shouldBe true
-                    result
+                    customResult
                 }, "id" to 1)
             }
-        mapped shouldBe result
+        mapped shouldBe customResult
     }
 }

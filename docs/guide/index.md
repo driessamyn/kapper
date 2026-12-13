@@ -11,7 +11,7 @@ Instead of adding another abstraction layer, Kapper embraces three core principl
 Instead of hiding it, we should leverage it directly.
 
 2. **Minimal Abstraction**: Kapper provides just enough abstraction to make database operations comfortable in Kotlin, without trying to reinvent database interactions.
-Kapper prefers extension of existing APIs than abstraction of them.
+Kapper prefers extending existing APIs rather than abstracting them.
 
 3. **Transparency**: What you write is what gets executed.
 There's no magic query generation or hidden database calls.
